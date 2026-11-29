@@ -68,6 +68,12 @@ def file_policy() -> None:
             policy.write_text(text, encoding="utf-8")
             refused(lambda: filepolicy.readable(str(good), "path"), "not usable")
         policy.unlink()
+        policy.mkdir()
+        refused(lambda: filepolicy.readable(str(good), "path"), "not usable", "regular file")
+        policy.rmdir()
+        policy.write_bytes(b" " * (filepolicy.MAX_POLICY_BYTES + 1))
+        refused(lambda: filepolicy.readable(str(good), "path"), "not usable", "too large")
+        policy.unlink()
 
         # size and row limits
         old_bytes, old_rows = filepolicy.MAX_INPUT_BYTES, filepolicy.MAX_ROWS

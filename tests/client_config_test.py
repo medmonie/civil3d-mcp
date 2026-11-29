@@ -61,6 +61,16 @@ with tempfile.TemporaryDirectory() as root:
     check("Codex: command updated, args / env / other server kept",
           t["mcp_servers"]["civil3d"] == {"command": exe, "args": ["--read-only"], "env": {"A": "1", "C3D_MCP_SPLIT": "1"}}
           and t["mcp_servers"]["revit"] == {"command": "r.exe"} and t["model"] == "x", str(t))
+    source_args = [r"C:\civil3d-mcp\server\server.py"]
+    rc = client_config.run({"command": r"C:\venv\python.exe", "args": source_args})
+    b = json.loads((classic / "claude_desktop_config.json").read_text(encoding="utf-8"))
+    t = tomlkit.parse((home / ".codex" / "config.toml").read_text(encoding="utf-8")).unwrap()
+    check("source install retains a previous read-only setting in both clients",
+          rc == 0 and b["mcpServers"]["civil3d"]["args"] == source_args + ["--read-only"]
+          and t["mcp_servers"]["civil3d"]["args"] == source_args + ["--read-only"])
+    check("source install does not duplicate an explicit read-only flag",
+          client_config._merge_args(["--read-only"], {"args": source_args + ["--read-only"]}) == source_args + ["--read-only"])
+    client_config.run({"command": exe})
     # the broken state itself: exe command already set, stale server.py argument still there
     (store / "claude_desktop_config.json").write_text(json.dumps(
         {"mcpServers": {"civil3d": {"command": exe, "args": ["C:\\civil3d-mcp\\server\\server.py"]}}}), encoding="utf-8")

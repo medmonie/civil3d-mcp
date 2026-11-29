@@ -18,9 +18,12 @@ from bridge_client import EDIT_TIMEOUT, call  # noqa: E402
 RESULTS: dict[str, str] = {}
 INFO = call("get_drawing_info", {})
 TARGET = INFO.get("target")
-name = Path(call("ping").get("activeDrawing") or "").name.lower()
-if not (name.startswith("drawing") or "mcp_test" in name):
-    sys.exit(f"REFUSED: the active drawing is '{name}'. Run this in a new unsaved drawing (DrawingN).")
+name = INFO["name"]
+if (INFO["path"] != name or not name.lower().startswith("drawing") or INFO["modelSpaceEntityCount"] != 0
+        or any(INFO["civil"].values())):
+    sys.exit(f"REFUSED: '{name}' is not a blank, unsaved DrawingN.dwg.")
+if INFO.get("editingAllowed") is not True:
+    sys.exit("REFUSED: the scratch drawing needs MCPALLOW before running this test.")
 if INFO.get("civilDrawingUnits") != "Meters":
     sys.exit("REFUSED: the drawing is not metric. FILEDIA 0, NEW, Enter (metric template), FILEDIA 1, MCPALLOW.")
 tag = uuid.uuid4().hex[:4]
@@ -114,17 +117,21 @@ def band_6():
     check("#6 the import tagged the band table", before.get("total", 0) > 20, str(before.get("total")))
     mh = next(s for s in read("list_structures", quiet=True, network_name=NET, limit=500)["structures"] if s["connectedPipes"] >= 1)
     edit("#6 raise a manhole rim by 0.4 m", [{"op": "structure_resize", "structure": mh["handle"], "rim": round(mh["rimElevation"] + 0.4, 3)}], must=False)
-    out = show("band_table_refresh (tagged)", sewergems.band_refresh({"line": LINE, "network": NET, "target": TARGET,
-                                                                     "request_id": str(uuid.uuid4())}), 2500)
+    refresh = {"line": LINE, "network": NET, "target": TARGET, "request_id": str(uuid.uuid4())}
+    out = show("band_table_refresh (tagged)", sewergems.band_refresh(refresh), 2500)
     check("#6 refresh applied", out.get("built") is True, str(out.get("error") or ""))
     check("#6 old table found by tag and erased", out.get("oldTableFoundBy") == "tag" and out.get("erased") == before.get("total"),
           f"{out.get('oldTableFoundBy')} {out.get('erased')} vs {before.get('total')}")
     after = read("get_source_tags", quiet=True, source=src, source_id=LINE, limit=20000)
     check("#6 new table tagged, same size", after.get("total") == out.get("drawn"), f"{after.get('total')} vs {out.get('drawn')}")
+    replay = sewergems.band_refresh(refresh)
+    after_replay = read("get_source_tags", quiet=True, source=src, source_id=LINE, limit=20000)
+    check("#6 same-ID replay returns the existing edit without replacing table entities",
+          replay.get("built") is True and replay.get("replayed") is True and after_replay == after)
     # a 0.24 import: the table has no tags -> found inside its frame
     edit("#6 clear the band table tags (as a 0.24 import)", [{"op": "source_tag_set", "clear": True,
                                                             "items": [{"handle": o["handle"]} for o in after.get("objects", [])]}])
-    out = show("band_table_refresh (untagged)", sewergems.band_refresh({"line": LINE, "network": NET, "target": TARGET,
+    out = show("band_table_refresh (untagged)", sewergems.band_refresh({"line": LINE, "network": NET, "target": TARGET, "erase_untagged": True,
                                                                        "request_id": str(uuid.uuid4())}), 1500)
     check("#6 untagged old table found in its frame and erased", out.get("built") is True and out.get("oldTableFoundBy") == "window"
           and out.get("erased") == after.get("total"), f"{out.get('oldTableFoundBy')} {out.get('erased')} vs {after.get('total')}")
@@ -192,3 +199,4 @@ print()
 fails = [k for k, v in RESULTS.items() if v != "PASS"]
 print(f"{len(RESULTS) - len(fails)} / {len(RESULTS)} PASS")
 print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
+sys.exit(1 if fails else 0)

@@ -15,9 +15,8 @@ MAX_PATTERN_CHARS = 300
 MAX_LAYER_NAME_CHARS = 255   # AutoCAD's own limit for a symbol name
 
 
-def check_layer_names(pattern: str, skip_xref_layers: bool = True) -> dict[str, Any]:
-    # The match runs in a worker thread that cannot be interrupted, and Python's 're' has no time limit: bound what
-    # can be bounded (pattern size, text size) so a careless pattern cannot occupy the thread for ever.
+def check_layer_names(pattern: str, skip_xref_layers: bool = True, target: Any = None) -> dict[str, Any]:
+    # These limits bound input size. The standard regex engine has no per-match execution deadline.
     if len(pattern) > MAX_PATTERN_CHARS:
         raise ValueError(f"The pattern is {len(pattern)} characters; the limit is {MAX_PATTERN_CHARS}.")
     try:
@@ -25,7 +24,10 @@ def check_layer_names(pattern: str, skip_xref_layers: bool = True) -> dict[str, 
     except re.error as exc:
         raise ValueError(f"Invalid regular expression: {exc}") from None
 
-    data = call("list_layers", {"limit": 20000})
+    params: dict[str, Any] = {"limit": 20000}
+    if target is not None:
+        params["target"] = target
+    data = call("list_layers", params)
     checked, bad = 0, []
     for layer in data["layers"]:
         name = layer["name"]
@@ -38,6 +40,7 @@ def check_layer_names(pattern: str, skip_xref_layers: bool = True) -> dict[str, 
         if len(name) > MAX_LAYER_NAME_CHARS or not rx.fullmatch(name):
             bad.append(name)
     return {
+        "target": drawing_target(data),
         "pattern": pattern,
         "checked": checked,
         "nonConformingCount": len(bad),
@@ -97,25 +100,31 @@ def _networks(target: Any) -> list[str]:
 
 
 def _lonely_structures(target: Any, networks: list[str]) -> dict[str, Any]:
-    rows = []
+    rows, incomplete = [], []
     for net in networks:
         _check_cancelled()
         data = call("list_structures", {"network_name": net, "limit": 5000, "target": target})
+        if data.get("truncated"):
+            incomplete.append(net)
         rows += [{"network": net, "name": s["name"], "handle": s["handle"]}
                  for s in data["structures"] if s.get("connectedPipes") == 0]
-    return {"count": len(rows), "structures": rows[:500], **({"truncated": True} if len(rows) > 500 else {})}
+    return {"count": len(rows), "structures": rows[:500], **({"truncated": True} if len(rows) > 500 or incomplete else {}),
+            **({"incompleteNetworks": incomplete, "countIsLowerBound": True} if incomplete else {})}
 
 
 def _open_pipe_ends(target: Any, networks: list[str]) -> dict[str, Any]:
-    rows = []
+    rows, incomplete = [], []
     for net in networks:
         _check_cancelled()
         data = call("list_pipes", {"network_name": net, "limit": 5000, "target": target})
+        if data.get("truncated"):
+            incomplete.append(net)
         for p in data["pipes"]:
             free = [end for end, key in (("start", "startStructure"), ("end", "endStructure")) if not p.get(key)]
             if free:
                 rows.append({"network": net, "name": p["name"], "handle": p["handle"], "freeEnds": free})
-    return {"count": len(rows), "pipes": rows[:500], **({"truncated": True} if len(rows) > 500 else {}),
+    return {"count": len(rows), "pipes": rows[:500], **({"truncated": True} if len(rows) > 500 or incomplete else {}),
+            **({"incompleteNetworks": incomplete, "countIsLowerBound": True} if incomplete else {}),
             "note": "Gravity pipes only. A free end can be intended (e.g. a stub for a future connection)."}
 
 
@@ -131,7 +140,9 @@ def _out_of_date(target: Any) -> dict[str, Any]:
 def qa_checks(params: dict[str, Any]) -> dict[str, Any]:
     """Drawing health facts: objects on layer 0, purgeable AutoCAD records, structures without pipes, gravity pipes with
     a free end, out-of-date surfaces and corridors. Counts and handles only - what to fix is the client's call."""
-    wanted = params.get("checks") or list(QA_CHECKS)
+    wanted = params.get("checks")
+    if wanted is None:
+        wanted = list(QA_CHECKS)
     if not isinstance(wanted, list) or not all(isinstance(c, str) for c in wanted):
         raise ValueError(f"'checks' must be a list of: {', '.join(QA_CHECKS)}.")
     unknown = sorted(set(wanted) - set(QA_CHECKS))

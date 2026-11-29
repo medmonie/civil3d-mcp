@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from pathlib import Path
 
 MAX_INPUT_BYTES = 64 * 1024 * 1024
@@ -39,9 +40,15 @@ def policy_file() -> Path | None:
 def allowed_roots() -> list[Path] | None:
     """The allowed folders, or None when there is no policy file (any folder the Windows user can read)."""
     path = policy_file()
-    if path is None or not path.is_file():
+    if path is None:
         return None
     try:
+        try:
+            attributes = path.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(attributes.st_mode):
+            raise ValueError("it must be a regular file")
         with path.open("rb") as f:
             raw = f.read(MAX_POLICY_BYTES + 1)
         if len(raw) > MAX_POLICY_BYTES:

@@ -10,6 +10,7 @@ internal readonly record struct DrawingTarget(Guid SessionId, Guid DrawingId)
 }
 
 internal sealed class CadQueueTimeoutException(string message) : TimeoutException(message);
+internal sealed class EditBusyException(string message) : InvalidOperationException(message);
 
 internal static class Json
 {
@@ -32,6 +33,8 @@ internal static class Program
         var first = Guid.NewGuid();
         var uncertain = Guid.NewGuid();
         var queueTimeout = Guid.NewGuid();
+        var busy = Guid.NewGuid();
+        var permissionDenied = Guid.NewGuid();
         int executions = 0;
         Task<object> Commit()
         {
@@ -60,7 +63,21 @@ internal static class Program
         if (!Status(queueTimeout).GetProperty("retryable").GetBoolean())
             throw new Exception("The pre-start timeout was marked terminal.");
         await EditRequests.RunAsync(queueTimeout, target, args, Commit);
-        for (int i = 3; i < 8192; i++)
+        try
+        {
+            await EditRequests.RunAsync(busy, target, args, () => throw new EditBusyException("busy before start"));
+            throw new Exception("Expected the edit-busy exception.");
+        }
+        catch (EditBusyException) { }
+        if (!Status(busy).GetProperty("retryable").GetBoolean())
+            throw new Exception("An edit refused before it started was marked terminal.");
+        await EditRequests.RunAsync(busy, target, args, Commit);
+        await EditRequests.RunAsync(permissionDenied, target, args,
+            () => Task.FromResult<object>(new { applied = false, permission = "not granted" }));
+        if (!Status(permissionDenied).GetProperty("retryable").GetBoolean())
+            throw new Exception("A refused permission was marked terminal.");
+        await EditRequests.RunAsync(permissionDenied, target, args, Commit);
+        for (int i = 5; i < 8192; i++)
             await EditRequests.RunAsync(Guid.NewGuid(), target, args, Commit);
         try
         {
@@ -71,6 +88,6 @@ internal static class Program
         await EditRequests.RunAsync(first, target, args, Commit);
         if (executions != 8191 || Status(first).GetProperty("state").GetString() != "completed")
             throw new Exception("The oldest ID did not retain its replay protection.");
-        Console.WriteLine("Actual EditRequests.cs passed capacity, first-ID replay, pre-start retry, and uncertain-outcome tests.");
+        Console.WriteLine("Actual EditRequests.cs passed capacity, first-ID replay, queue/busy/permission retries, and uncertain-outcome tests.");
     }
 }

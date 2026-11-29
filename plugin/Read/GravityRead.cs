@@ -52,6 +52,7 @@ internal static class GravityRead
                 description = Safe(() => pipe.Description),
                 innerDiameterOrWidth = Safe(() => pipe.InnerDiameterOrWidth),   // API units of the catalog (metres in metric templates)
                 slope = Safe(() => pipe.Slope),   // ratio (m/m), not percent
+                flowDirection = Safe(() => pipe.FlowDirection.ToString()),
                 length3d = Safe(() => R3(pipe.Length3D)),
                 start = P3(pipe.StartPoint),
                 end = P3(pipe.EndPoint),

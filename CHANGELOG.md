@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.25.1
+
+Fixes from an independent review of 0.25.0 (ChatGPT, two passes, 29 Nov; logs in that workspace's
+`docs/RECHECK_0_25_0_*.log`), each checked against the code before merging. ChatGPT's own live run on Civil 3D 2027 with
+these changes: `run_v025.bat` 26 / 26; rerun on the laptop build of 0.25.1: 26 / 26 (build 0 errors, package RESULT=OK). Offline: all suites, smoke test (now also runs model_compare, compact and
+client-config tests), `gen_docs --check`, ledger harness; type-check 2025 / 2027 clean.
+
+**Band table refresh (#6)**
+- An untagged (0.24) old table is no longer erased by default: candidates are screened by type, geometry inside the
+  frame and the absence of any tag, and replacing them needs an explicit `erase_untagged: true` (a dry run shows the
+  count). Before, every object on the two band layers touching the frame was erased.
+- A replay with the same `request_id` returns the recorded result instead of rebuilding a different batch (edit
+  `workflow` identity, as the sheet workflow does).
+- Refused: an imperial drawing, a profile view of another alignment, truncated part or tag lookups, empty selectors.
+
+**Model vs drawing (#8)**
+- Tags are matched by exact source (case-insensitive), not by substring; parts tagged by another import are listed as
+  only in the drawing instead of being matched by name.
+- SewerGEMS: Civil 3D's flow direction is compared too (`list_pipes` reports `flowDirection`); a reversed pipe shows the
+  drawing's own start -> end.
+- WaterGEMS: tagged mains missing from the export and tagged appurtenances that match no PRV are reported (service taps
+  and generated gate valves still excluded); duplicate tags reported; a tagged PRV is preferred over an untagged one;
+  conflicting export rows refused.
+- Missing drawing values (bore, ends, positions, lengths, cover) are reported as differences instead of skipped.
+- Requires a metric drawing; `model`, `network`, `source` and tolerances validated.
+
+**Other**
+- File policy (plugin and server): a whole-drive root such as `C:\` is kept fully qualified (it was trimmed to `C:`, which
+  .NET reads as the current folder on C:); a policy path that is a directory, a link or over 64 KB counts as an unusable
+  policy (access refused) rather than no policy; the policy is re-read on every check.
+- `check_layer_names` uses the given `target`; `qa_checks` marks counts from truncated networks as lower bounds and
+  `checks: []` runs nothing.
+- Client set-up keeps an existing `--read-only` flag when the launcher changes.
+- Bridge replies: each received chunk is scanned once for the line end.
+
+**Known, not fixed** (from the review): the file policy compares paths lexically (junctions / links inside an allowed
+root are not resolved); `check_layer_names` regex has no time limit (inputs are size-capped); identical export file
+names from separate imports are not told apart by `model_compare`.
+
 ## 0.25.0
 
 Phase 1 of `claude/PHASES.md`: the round-trips the 0.24 import tags were for, QA checks and four small API closures.

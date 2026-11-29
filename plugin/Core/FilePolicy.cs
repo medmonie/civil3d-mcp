@@ -30,10 +30,7 @@ internal static class FilePolicy
 
     private static string PolicyFile => Path.Combine(BridgeInfo.DataFolder, "policy.json");
 
-    private static readonly object Gate = new();
-    private static DateTime _loadedStampUtc;
-    private static List<string>? _roots;      // null = no policy file: any location
-    private static string? _policyError;
+    private const int MaxPolicyBytes = 64 * 1024;
 
     /// <summary>A file the client asks to read: the normalised full path, or an exception saying why not.</summary>
     public static string Read(string path, string op) => Check(path, op, write: false);
@@ -49,7 +46,7 @@ internal static class FilePolicy
         {
             policyFile = PolicyFile,
             allowedRoots = roots,
-            restricted = roots != null,
+            restricted = roots != null || error != null,
             error,
             note = roots == null && error == null
                 ? "No policy.json: any folder the Windows user can reach, except system, start-up, plug-in and bridge folders for writing."
@@ -125,44 +122,37 @@ internal static class FilePolicy
     /// <summary>The allowed roots (null when there is no policy file); 'error' is set when the file cannot be used.</summary>
     private static List<string>? Roots(out string? error)
     {
-        lock (Gate)
+        error = null;
+        try
         {
-            DateTime stamp;
-            try { stamp = File.Exists(PolicyFile) ? File.GetLastWriteTimeUtc(PolicyFile) : DateTime.MinValue; }
-            catch (Exception ex) { error = $"{PolicyFile} cannot be read ({ex.Message})."; return null; }
-
-            if (stamp != _loadedStampUtc)
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(PolicyFile); }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("it must be a regular file");
+            using var file = new FileStream(PolicyFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (file.Length > MaxPolicyBytes) throw new InvalidDataException("it is too large");
+            using var reader = new StreamReader(file);
+            using var doc = JsonDocument.Parse(reader.ReadToEnd());
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("allowedRoots", out var list) || list.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("it needs {\"allowedRoots\": [\"C:\\\\Projects\", ...]}");
+            var roots = new List<string>();
+            foreach (var item in list.EnumerateArray())
             {
-                _loadedStampUtc = stamp;
-                _roots = null;
-                _policyError = null;
-                if (stamp != DateTime.MinValue)
-                {
-                    try
-                    {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(PolicyFile));
-                        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                            !doc.RootElement.TryGetProperty("allowedRoots", out var list) || list.ValueKind != JsonValueKind.Array)
-                            throw new InvalidDataException("it needs {\"allowedRoots\": [\"C:\\\\Projects\", ...]}");
-                        var roots = new List<string>();
-                        foreach (var item in list.EnumerateArray())
-                        {
-                            string? root = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
-                            if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root!) || IsDevicePath(root!))
-                                throw new InvalidDataException("every root must be a full folder path");
-                            roots.Add(Path.GetFullPath(root!).TrimEnd('\\', '/'));
-                        }
-                        if (roots.Count == 0) throw new InvalidDataException("allowedRoots is empty");
-                        _roots = roots;
-                    }
-                    catch (Exception ex)
-                    {
-                        _policyError = $"{PolicyFile} is not usable: {ex.Message}. Fix or delete the file.";
-                    }
-                }
+                string? root = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+                if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root!) || IsDevicePath(root!))
+                    throw new InvalidDataException("every root must be a full folder path");
+                roots.Add(Path.GetFullPath(root!));
             }
-            error = _policyError;
-            return _roots;
+            if (roots.Count == 0) throw new InvalidDataException("allowedRoots is empty");
+            return roots;
+        }
+        catch (Exception ex)
+        {
+            error = $"{PolicyFile} is not usable: {ex.Message}. Fix or delete the file.";
+            return null;
         }
     }
 }

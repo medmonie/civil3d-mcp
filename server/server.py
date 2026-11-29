@@ -125,7 +125,7 @@ def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allo
             raise ValueError("check_layer_names needs params.pattern as a string.")
         if type(skip_xrefs) is not bool:
             raise ValueError("skip_xref_layers must be true or false.")
-        return qa.check_layer_names(pattern, skip_xrefs)
+        return qa.check_layer_names(pattern, skip_xrefs, params.get("target"))
     if name == "check_default_names":
         return qa.check_default_names(params.get("target"))
     if name == "qa_checks":

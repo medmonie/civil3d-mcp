@@ -308,7 +308,7 @@ PP_SHEETS_INPUT = {
 LOCAL_ACTIONS: Group = {
     "help": ("This catalogue with every parameter. Pass topic to narrow it.", {"topic?": "an action or edit operation name, or several separated by commas"}),
     "check_layer_names": ("QA: layers whose names do not fully match a regular expression (e.g. the BEP layer convention).",
-                          {"pattern": "regular expression", "skip_xref_layers?": "default true"}),
+                          {"pattern": "regular expression", "skip_xref_layers?": "default true", "target?": "from get_drawing_info"}),
     "check_default_names": ("QA: surfaces, alignments and networks still carrying Civil 3D's auto-generated names.",
                             {"target?": "drawing target from get_drawing_info; defaults to the drawing read first"}),
     "sewergems_check": ("Read a Bentley SewerGEMS export and check it without drawing: manholes, conduits, drops, problems "
@@ -328,16 +328,17 @@ LOCAL_ACTIONS: Group = {
                            "finish_attempt?": "default 1. Increment only after the preceding finishing transaction is confirmed rolled back."}),
     "qa_checks": ("QA facts on the drawing: objects on layer 0 (model space), records purge would remove, structures with no "
                   "pipes, gravity pipes with a free end, out-of-date surfaces and corridors. Counts and handles only.",
-                  {"checks?": "[layer_0 | unused | lonely_structures | open_pipe_ends | out_of_date] (default all)",
+                  {"checks?": "[layer_0 | unused | lonely_structures | open_pipe_ends | out_of_date] (default all; [] runs no checks)",
                    "target?": "from get_drawing_info"}),
     "model_compare": ("Compare a SewerGEMS or WaterGEMS export with the network in the drawing, by the import tags (element ID) "
                       "and, for untagged parts, by name: levels, sizes, lengths, positions, connectivity / flow direction, "
-                      "material, parts only in the model or only in the drawing. Facts only, beyond the tolerances.",
+                      "material, parts only in the model or only in the drawing. Requires a drawing set to metres. "
+                      "Facts only, beyond the tolerances.",
                       {"model": "sewergems | watergems", "path?": "the export workbook (WaterGEMS: required)",
                        "manholes_csv?": "SewerGEMS CSV exports instead of path", "outfalls_csv?": "", "conduits_csv?": "",
                        "rename_csv?": "SewerGEMS rename table used by the import", "sizes?": "WaterGEMS size overrides used by the import",
                        "cover?": "WaterGEMS cover used by the import, default 1.0",
-                       "network?": "default 'Sewer' / 'Water'", "source?": "text of the import tag's source, default "
+                       "network?": "default 'Sewer' / 'Water'", "source?": "exact source tag text (case-insensitive), default "
                        "'SewerGEMS: <file name>' / 'WaterGEMS: <file name>'",
                        "tolerances?": "{level: 0.005 m, length: 0.05 m, position: 0.05 m, diameter_pct: 5, fitting: 0.3 m (WaterGEMS: "
                        "how far a pipe end may stop short of its node at a fitting or valve, per end)}",
@@ -345,12 +346,12 @@ LOCAL_ACTIONS: Group = {
     "band_table_refresh": ("Redraw one SewerGEMS line's band table (the drawn table under its profile view) from the drawing as it "
                            "is now: rims, inverts, depths, chainage, slopes and sizes of the pipes along the line's alignment. The old "
                            "table is found by its tag (imports since 0.25) or, for older imports, by the band layers inside its frame, "
-                           "and is replaced in one transaction. Needs edit permission.",
+                           "and is replaced in one transaction. Requires a metric drawing and edit permission.",
                            {"line": "line name, e.g. LINE1", "target": "from get_drawing_info", "request_id": "new edit request UUID",
                             "network?": "default 'Sewer'", "alignment?": "default: the line name",
                             "profile_view?": "default '<line> - Profile'", "material?": "text for the PIPE MATERIAL row "
-                            "(default: each pipe's part family)", "erase_untagged?": "default true: erase an untagged old table "
-                            "found inside the table frame", "dry_run?": ""}),
+                            "(default: each pipe's part family)", "erase_untagged?": "true to erase untagged text and grid candidates in the frame; "
+                            "false keeps them. Omit for tagged tables. Dry run previews the candidate count.", "dry_run?": ""}),
     "pp_sheets_plan": ("Plan and profile sheets from an office sheet template, without drawing: which profiles, lines, plan scale and "
                        "label each sheet gets, and what was found in the template (viewports, list of lines, label, key-plan box, scale bar).",
                        PP_SHEETS_INPUT),

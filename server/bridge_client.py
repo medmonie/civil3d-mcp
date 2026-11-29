@@ -101,10 +101,11 @@ def _read_reply(sock: socket.socket, timeout: float, *, abandon_on_cancel: bool)
             continue   # the deadline check above ends the wait
         if not chunk:
             return bytes(buffer)   # the caller reports a missing or incomplete reply
-        buffer += chunk
-        end = buffer.find(b"\n")
+        end = chunk.find(b"\n")
         if end >= 0:
-            return bytes(buffer[:end + 1])
+            buffer.extend(chunk[:end + 1])
+            return bytes(buffer)
+        buffer.extend(chunk)
         if len(buffer) > MAX_REPLY_BYTES:
             return bytes(buffer)
 

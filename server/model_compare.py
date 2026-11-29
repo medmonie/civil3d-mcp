@@ -36,29 +36,36 @@ DEFAULT_TOLERANCES = {"level": 0.005, "length": 0.05, "position": 0.05, "diamete
 
 def _tolerances(params: dict[str, Any]) -> dict[str, float]:
     tol = dict(DEFAULT_TOLERANCES)
-    given = params.get("tolerances") or {}
+    given = params.get("tolerances")
+    if given is None:
+        given = {}
     if not isinstance(given, dict):
         raise ValueError("'tolerances' must be an object, e.g. {\"level\": 0.01, \"length\": 0.1}.")
     for key, value in given.items():
         if key not in tol:
             raise ValueError(f"Unknown tolerance '{key}'. Known: {', '.join(tol)}.")
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        if not _finite(value) or value < 0:
             raise ValueError(f"Tolerance '{key}' must be a non-negative number.")
         tol[key] = float(value)
     return tol
 
 
-def _bore_m(value: Any) -> float | None:
-    """Inner diameter in metres. The API reports the catalogue's units: metres in metric templates; a value above 10
-    can only be millimetres."""
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
-        return None
-    return value / 1000.0 if value > 10 else float(value)
-
-
 def _file_name(path: str) -> str:
     """The file name the import writes in its tag (Path(...).name on Windows; either separator here)."""
     return re.split(r"[\\/]", path)[-1]
+
+
+def _finite(value: Any) -> bool:
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _point(value: Any, dimensions: int) -> bool:
+    return isinstance(value, list) and len(value) >= dimensions and all(_finite(v) for v in value[:dimensions])
 
 
 def _r(value: float | None, digits: int = 3) -> float | None:
@@ -85,6 +92,9 @@ class _Report:
 
     def number(self, kind: str, model_id: str, part: dict[str, Any], field: str, model: float | None,
                drawing: float | None, tolerance: float) -> None:
+        if drawing is not None and not _finite(drawing):
+            self.diff(kind, model_id, part, field, _r(model), drawing, note="drawing measurement unavailable")
+            return
         if model is None and drawing is None:
             return
         if model is None or drawing is None:
@@ -111,21 +121,38 @@ class _Report:
             "onlyInDrawing": cut(self.only_drawing),
         }
         if self.duplicates:
+            out["duplicateTagCount"] = len(self.duplicates)
             out["duplicateTags"] = cut(self.duplicates)
-        if max(len(self.differences), len(self.only_model), len(self.only_drawing)) > LIST_LIMIT:
+        if max(len(self.differences), len(self.only_model), len(self.only_drawing), len(self.duplicates)) > LIST_LIMIT:
             out["listsTruncatedAt"] = LIST_LIMIT
         return out
 
 
-def _tags(handles: list[str], source_text: str, target: Any) -> dict[str, dict[str, Any]]:
-    """handle -> tag, for the handles that carry a tag whose source contains source_text."""
+def _tags(handles: list[str], target: Any) -> dict[str, dict[str, Any]]:
+    """Read every tag so a different import is distinguishable from an untagged part."""
     out: dict[str, dict[str, Any]] = {}
     for i in range(0, len(handles), 20000):
         _check_cancelled()
-        data = call("get_source_tags", {"handles": handles[i:i + 20000], "source": source_text, "limit": 20000, "target": target})
-        for row in data.get("objects", []):
+        data = call("get_source_tags", {"handles": handles[i:i + 20000], "limit": 20000, "target": target})
+        if data.get("truncated"):
+            raise ValueError("Incomplete source tag lookup. The drawing cannot be compared reliably.")
+        for row in data["objects"]:
             out[row["handle"]] = row
     return out
+
+
+def _source_parts(parts: list[dict[str, Any]], tags: dict[str, dict[str, Any]], source: str,
+                  report: _Report, kind: str) -> list[dict[str, Any]]:
+    selected = []
+    for part in parts:
+        tag = tags.get(part["handle"])
+        if tag is None or tag["source"].casefold() == source.casefold():
+            selected.append(part)
+        else:
+            report.only_drawing.append({"kind": kind, "handle": part["handle"], "name": part.get("name"),
+                                        "source": tag["source"], "id": tag["sourceId"],
+                                        "note": "tag belongs to another source"})
+    return selected
 
 
 def _match(parts: list[dict[str, Any]], tags: dict[str, dict[str, Any]], model_ids: set[str],
@@ -180,13 +207,15 @@ def _sewergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
 
     structures = _all("list_structures", "structures", network, target)
     dpipes = _all("list_pipes", "pipes", network, target)
-    tags = _tags([s["handle"] for s in structures] + [p["handle"] for p in dpipes], source_text, target)
+    tags = _tags([s["handle"] for s in structures] + [p["handle"] for p in dpipes], target)
     report = _Report()
 
     st_names = {label: sewergems._name(rename, label) for label in nodes}
-    st_by_id = _match(structures, tags, set(nodes), st_names, report, "structure")
+    selected = _source_parts(structures, tags, source_text, report, "structure")
+    st_by_id = _match(selected, tags, set(nodes), st_names, report, "structure")
     pipe_names = {p["label"]: f"P {sewergems._name(rename, p['start'])}" for p in pipes}
-    pipe_by_id = _match(dpipes, tags, {p["label"] for p in pipes}, pipe_names, report, "pipe")
+    selected = _source_parts(dpipes, tags, source_text, report, "pipe")
+    pipe_by_id = _match(selected, tags, {p["label"] for p in pipes}, pipe_names, report, "pipe")
     id_of_handle = {s["handle"]: sid for sid, s in st_by_id.items()}
 
     for label, n in nodes.items():
@@ -195,8 +224,10 @@ def _sewergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
         if s is None:
             report.only_model.append({"kind": "structure", "id": label, "expectedName": st_names[label]})
             continue
-        loc = s.get("location") or [None, None, None]
-        if isinstance(loc[0], (int, float)) and isinstance(loc[1], (int, float)):
+        loc = s.get("location")
+        if not _point(loc, 2):
+            report.diff("structure", label, s, "position", [n["x"], n["y"]], None, note="drawing position unavailable")
+        else:
             off = math.hypot(loc[0] - n["x"], loc[1] - n["y"])
             if off > tol["position"]:
                 report.diff("structure", label, s, "position", [n["x"], n["y"]], [_r(loc[0]), _r(loc[1])], off)
@@ -216,9 +247,15 @@ def _sewergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
         up, down = id_of_handle.get(d.get("startStructure")), id_of_handle.get(d.get("endStructure"))
         start, end = d.get("start"), d.get("end")
         reversed_ = up == p["stop"] and down == p["start"]
+        if reversed_ or (up == p["start"] and down == p["stop"]):
+            flow = d.get("flowDirection")
+            expected = "EndToStart" if reversed_ else "StartToEnd"
+            if flow != expected:
+                report.diff("pipe", p["label"], d, "flowDirection", expected, flow,
+                            note="Civil 3D flow direction relative to the pipe's geometric ends")
         if reversed_:
-            report.diff("pipe", p["label"], d, "direction", f"{p['start']} -> {p['stop']}", f"{down} -> {up}",
-                        note="the drawing pipe runs against the model's flow direction")
+            report.diff("pipe", p["label"], d, "direction", f"{p['start']} -> {p['stop']}", f"{up} -> {down}",
+                        note="the geometric start and end are reversed")
             up, down, start, end = down, up, end, start
         if up != p["start"]:
             report.diff("pipe", p["label"], d, "upstreamStructure", p["start"], up or d.get("startStructure"),
@@ -226,21 +263,24 @@ def _sewergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
         if down != p["stop"]:
             report.diff("pipe", p["label"], d, "downstreamStructure", p["stop"], down or d.get("endStructure"),
                         note=None if down else "not connected, or connected to an unmatched structure")
-        bore = _bore_m(d.get("innerDiameterOrWidth"))
-        if bore is not None and p["diameter_mm"]:
+        bore = sewergems.inner_diameter_m(d.get("innerDiameterOrWidth"))
+        if bore is None:
+            report.diff("pipe", p["label"], d, "diameterMm", p["diameter_mm"], None,
+                        note="drawing bore unavailable; invert elevations cannot be compared")
+        elif p["diameter_mm"]:
             # the import picks the nearest catalogue bore within +5 % (e.g. 191 -> 200 mm)
             if abs(bore * 1000 - p["diameter_mm"]) > max(0.5, p["diameter_mm"] * tol["diameter_pct"] / 100):
                 report.diff("pipe", p["label"], d, "diameterMm", p["diameter_mm"], round(bore * 1000, 1),
                             bore * 1000 - p["diameter_mm"])
-        if bore is not None and start and end:
-            report.number("pipe", p["label"], d, "invertUp", p["inv_start"], start[2] - bore / 2, tol["level"])
-            report.number("pipe", p["label"], d, "invertDown", p["inv_stop"], end[2] - bore / 2, tol["level"])
-        if start and end:
-            plan = math.hypot(end[0] - start[0], end[1] - start[1])
-            a, b = nodes.get(p["start"]), nodes.get(p["stop"])
-            model_len = p["length"] if p["length"] is not None else (math.hypot(a["x"] - b["x"], a["y"] - b["y"]) if a and b else None)
-            # the drawing pipe runs centre to centre of its structures, like the SewerGEMS scaled length
-            report.number("pipe", p["label"], d, "length2d", model_len, plan, tol["length"])
+        if bore is not None:
+            report.number("pipe", p["label"], d, "invertUp", p["inv_start"],
+                          start[2] - bore / 2 if _point(start, 3) else None, tol["level"])
+            report.number("pipe", p["label"], d, "invertDown", p["inv_stop"],
+                          end[2] - bore / 2 if _point(end, 3) else None, tol["level"])
+        plan = math.hypot(end[0] - start[0], end[1] - start[1]) if _point(start, 2) and _point(end, 2) else None
+        a, b = nodes.get(p["start"]), nodes.get(p["stop"])
+        model_len = p["length"] if p["length"] is not None else (math.hypot(a["x"] - b["x"], a["y"] - b["y"]) if a and b else None)
+        report.number("pipe", p["label"], d, "length2d", model_len, plan, tol["length"])
         if d.get("name") != pipe_names[p["label"]]:
             report.diff("pipe", p["label"], d, "name", pipe_names[p["label"]], d.get("name"), note="renamed in the drawing")
 
@@ -262,6 +302,8 @@ _DESCRIPTION = re.compile(r"^\s*(?P<material>\S+)\s+Ø\s*(?P<size>\d+(?:\.\d+)?)
 def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> dict[str, Any]:
     o = watergems._options(params)
     data = watergems.read(params)
+    if data.get("duplicates"):
+        raise ValueError("Conflicting WaterGEMS export rows: " + "; ".join(data["duplicates"]))
     nodes, pipes = data["nodes"], data["pipes"]
     network = params.get("network") or watergems.DEFAULTS["network"]
     source_text = params.get("source") or f"WaterGEMS: {_file_name(data['source'])}"
@@ -269,24 +311,32 @@ def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
 
     dpipes = _all("list_pressure_pipes", "pipes", network, target)
     net_row = next((n for n in call("list_pressure_networks", {"target": target}).get("pressureNetworks", [])
-                    if n.get("name") == network), {})
+                    if (n.get("name") or "").casefold() == network.casefold()), {})
     surface = net_row.get("referenceSurface")
     appurtenances = _all("list_pressure_appurtenances", "appurtenances", network, target)
-    tags = _tags([p["handle"] for p in dpipes] + [a["handle"] for a in appurtenances], source_text, target)
+    tags = _tags([p["handle"] for p in dpipes] + [a["handle"] for a in appurtenances], target)
     report = _Report()
 
     # pipes: tagged pieces grouped by their model pipe; untagged ones by name (same ids as names in the import)
     pieces: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for d in dpipes:
+    tagged_pipes: dict[str, str] = {}
+    for d in _source_parts(dpipes, tags, source_text, report, "pipe"):
         tag = tags.get(d["handle"])
         key, by = (tag["sourceId"], "tag") if tag else (d.get("name") or "", "name")
         base = key if key in labels else (m["base"] if (m := _PIECE.match(key)) and m["base"] in labels else None)
         if base is not None:
+            if tag:
+                first_handle = tagged_pipes.setdefault(key, d["handle"])
+                if first_handle != d["handle"]:
+                    report.duplicates.append({"kind": "pipe", "id": key, "handles": [first_handle, d["handle"]]})
             pieces[base].append({**d, "_by": by})
         elif tag is None:
             report.only_drawing.append({"kind": "pipe", "name": d.get("name"), "handle": d["handle"],
                                         "note": "no import tag and no model pipe of this name"})
-        # tagged pieces that are no model pipe: service taps from CAD layers - not model elements, not compared
+        elif not (re.fullmatch(r"S-\d+(?:\.\d+)?", key) and
+                  str(d.get("objectDescription") or "").endswith(" SERVICE")):
+            report.only_drawing.append({"kind": "pipe", "id": key, "handle": d["handle"], "name": d.get("name"),
+                                        "note": "tagged pipe is absent from the export"})
     for p in pipes:
         _check_cancelled()
         group = pieces.get(p["label"])
@@ -301,14 +351,20 @@ def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
         # length is reported beside it, not compared (it is not what the import draws).
         a, b = nodes.get(p["start"]), nodes.get(p["stop"])
         lengths = [g.get("length2d") for g in group]
-        if a and b and all(isinstance(v, (int, float)) for v in lengths):
+        if a and b and all(_finite(v) for v in lengths):
             node_dist = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
             delta = sum(lengths) - node_dist
             if delta > tol["length"] or delta < -(tol["length"] + tol["fitting"] * 2 * len(group)):
                 report.diff("pipe", p["label"], part, "length2d", round(node_dist, 3), round(sum(lengths), 3), delta,
                             note=f"node to node, {len(group)} piece(s); WaterGEMS length {p['length']}")
+        elif a and b:
+            report.diff("pipe", p["label"], part, "length2d", _r(math.hypot(a["x"] - b["x"], a["y"] - b["y"])),
+                        None, note="one or more drawing piece lengths unavailable")
         # end positions: the outer piece end nearest each node, allowing one fitting
-        ends = [tuple(e[:2]) for g in group for e in (g.get("start"), g.get("end")) if isinstance(e, list) and len(e) >= 2]
+        ends = [tuple(e[:2]) for g in group for e in (g.get("start"), g.get("end")) if _point(e, 2)]
+        if len(ends) != 2 * len(group):
+            report.diff("pipe", p["label"], part, "pieceEnds", 2 * len(group), len(ends),
+                        note="one or more drawing endpoints unavailable")
         for end_name, label in (("startPosition", p["start"]), ("endPosition", p["stop"])):
             n = nodes.get(label)
             if n is None or not ends:
@@ -333,7 +389,10 @@ def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
                 report.diff("pipe", p["label"], {"name": g.get("name"), "handle": g["handle"]}, "nominalMm",
                             nominal, float(m["size"]))
         # cover: the import lays every pipe 'cover' below ground; report Civil 3D's minimum cover when it has one
-        covers = [g.get("minCover") for g in group if isinstance(g.get("minCover"), (int, float))]
+        covers = [g.get("minCover") for g in group if _finite(g.get("minCover"))]
+        if surface and len(covers) != len(group):
+            report.diff("pipe", p["label"], part, "minCover", o["cover"], None,
+                        note="one or more drawing piece covers unavailable")
         if surface and covers and min(covers) < o["cover"] - tol["level"]:
             report.diff("pipe", p["label"], part, "minCover", o["cover"], min(covers), min(covers) - o["cover"],
                         note="against the import's cover parameter, measured to the network's reference surface")
@@ -341,19 +400,34 @@ def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
     # PRVs: appurtenances tagged (or named) with the node label
     prvs = {k for k, n in nodes.items() if n["kind"] == "prv"}
     used = {p["start"] for p in pipes} | {p["stop"] for p in pipes}
-    found = set()
-    for a in appurtenances:
+    found: dict[str, tuple[str, bool]] = {}
+    candidates = _source_parts(appurtenances, tags, source_text, report, "appurtenance")
+    for a in sorted(candidates, key=lambda part: part["handle"] not in tags):
         tag = tags.get(a["handle"])
         key = tag["sourceId"] if tag else (a.get("name") or "")
         if key in prvs:
-            found.add(key)
+            if key in found:
+                previous, tagged = found[key]
+                if tagged and tag:
+                    report.duplicates.append({"kind": "prv", "id": key, "handles": [previous, a["handle"]]})
+                else:
+                    report.only_drawing.append({"kind": "prv", "id": key, "handle": a["handle"],
+                                                "note": "another appurtenance matched this PRV"})
+                continue
+            found[key] = a["handle"], bool(tag)
             report.matched["byTag" if tag else "byName"] += 1
             n = nodes[key]
             loc = a.get("location")
-            if isinstance(loc, list) and len(loc) >= 2 and math.hypot(loc[0] - n["x"], loc[1] - n["y"]) > tol["position"]:
+            if not _point(loc, 2):
+                report.diff("prv", key, a, "position", [n["x"], n["y"]], None, note="drawing position unavailable")
+            elif math.hypot(loc[0] - n["x"], loc[1] - n["y"]) > tol["position"]:
                 report.diff("prv", key, a, "position", [n["x"], n["y"]], [_r(loc[0]), _r(loc[1])],
                             math.hypot(loc[0] - n["x"], loc[1] - n["y"]))
-    for k in sorted((prvs & used) - found):
+        elif tag and not (re.fullmatch(r"GV:.+:\d+", key) and
+                          str(a.get("objectDescription") or "").startswith("GATE VALVE ")):
+            report.only_drawing.append({"kind": "appurtenance", "id": key, "handle": a["handle"], "name": a.get("name"),
+                                        "note": "tagged appurtenance does not match a model PRV"})
+    for k in sorted((prvs & used) - found.keys()):
         report.only_model.append({"kind": "prv", "id": k, "note": "no appurtenance tagged or named with this PRV "
                                   "(the import uses a gate valve when the parts list has no PRV of that size)"})
 
@@ -373,9 +447,16 @@ def _watergems(params: dict[str, Any], target: Any, tol: dict[str, float]) -> di
 
 
 def compare(params: dict[str, Any]) -> dict[str, Any]:
-    model = str(params.get("model") or "").lower()
-    if model not in ("sewergems", "watergems"):
+    model = params.get("model")
+    if not isinstance(model, str) or model.lower() not in ("sewergems", "watergems"):
         raise ValueError("model_compare needs model: 'sewergems' or 'watergems', plus the export as for sewergems_check / watergems_check.")
-    target = drawing_target(params) if params.get("target") else call("get_drawing_info")["target"]
+    for name in ("network", "source"):
+        value = params.get(name)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError(f"'{name}' must be nonempty text.")
     tol = _tolerances(params)
-    return _sewergems(params, target, tol) if model == "sewergems" else _watergems(params, target, tol)
+    target_params = {"target": drawing_target(params)} if params.get("target") is not None else {}
+    info = call("get_drawing_info", target_params)
+    if info.get("civilDrawingUnits") != "Meters":
+        raise ValueError("model_compare requires a Civil 3D drawing set to metres.")
+    return _sewergems(params, info["target"], tol) if model.lower() == "sewergems" else _watergems(params, info["target"], tol)

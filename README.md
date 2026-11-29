@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.25 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.25.1 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -321,7 +321,7 @@ rename table `Output Of Lisp.csv`, then build it."*
 | 1 | `sewergems_check` | Reads the export and reports manholes, conduits, drop manholes, the profile lines it would make, and any problem: a conduit pointing to a missing manhole, a pipe flowing uphill, a crown above ground, a table length that does not match the manhole positions, a manhole with two outlets. Nothing is drawn. |
 | 2 | `sewergems_import` | Builds it in the open drawing identified by `target`. Pass a unique `request_id` for the import. |
 | later | `model_compare` (model: sewergems) | After edits in Civil 3D (or a new SewerGEMS run): lists where the drawing and the export differ, part by part. |
-| later | `band_table_refresh` | Redraws one line's band table from the drawing as it is now (rims, inverts, depths, chainage, slopes, sizes), replacing the old table in one transaction. Band tables drawn since 0.25 are tagged; older ones are found inside their frame. |
+| later | `band_table_refresh` | Redraws one line's band table from the drawing as it is now (rims, inverts, depths, chainage, slopes, sizes), replacing the old table in one transaction. The refresh uses a metric drawing and checks that the profile view belongs to the selected alignment. Tagged tables are replaced automatically. For a legacy table, preview with `dry_run: true`, inspect its frame, and set `erase_untagged: true` to replace untagged text and grid candidates there. |
 
 **Input.** The SewerGEMS *full output* workbook (`.xlsx`, sheets `Manhole`, `Outfall`, `Conduit`). FlexTable CSVs also
 work if they include the X and Y columns. Use metres for coordinates, lengths and elevations, millimetres for

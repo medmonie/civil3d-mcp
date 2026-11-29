@@ -149,6 +149,9 @@ async def single_tool(bridge_file: Path) -> None:
 
             layers = await run(session, "check_layer_names", {"pattern": r"[A-Z]-[A-Z]+-[A-Z]+"})
             assert layers["nonConforming"] == ["layer1"], layers
+            assert layers["target"] == info["target"], layers
+            await expect_error(session, "check_layer_names", {"pattern": ".*", "target": {
+                **info["target"], "drawing_id": str(uuid4())}}, "target")
             names = await run(session, "check_default_names")
             assert names["totalFlagged"] == 3, names  # Surface1, Alignment - (2), Pipe Network - (1)
             assert names["target"] == info["target"], names
@@ -307,15 +310,22 @@ def with_fake(coro, **env) -> None:
 
 
 if __name__ == "__main__":
+    from unittest.mock import Mock
+    from bridge_client import _read_reply
+
     static_checks()
+    stream = Mock()
+    stream.recv.side_effect = [b"first", b"second", b"third\ntrailing"]
+    assert _read_reply(stream, 1, abandon_on_cancel=False) == b"firstsecondthird\n"
     asyncio.run(stdio_lifecycle())
     anyio.run(cancellation_barrier)
     with_fake(single_tool)
     with_fake(declined, FAKE_EDIT="decline")
     with_fake(split_tools)
     with_fake(read_only)
-    # offline importer tests (each prints its own checks)
-    for script in ("sewergems_test.py", "watergems_test.py", "sheets_test.py", "policy_test.py"):
+    # Offline feature and integration checks (each prints its own result).
+    for script in ("sewergems_test.py", "watergems_test.py", "sheets_test.py", "policy_test.py",
+                   "model_compare_test.py", "compact_test.py", "client_config_test.py"):
         run = subprocess.run([sys.executable, str(ROOT / "tests" / script)], capture_output=True, text=True)
         assert run.returncode == 0, run.stdout + run.stderr
         print(f"{script}: ok")

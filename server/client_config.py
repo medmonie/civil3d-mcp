@@ -33,12 +33,11 @@ KEEP_ARGS = ("--read-only",)
 
 
 def _merge_args(previous: object, entry: dict[str, Any]) -> list[str] | None:
-    """The args of the new entry: the entry's own when it has some (a source install), else the kept flags."""
-    if entry.get("args") is not None:
-        return list(entry["args"])
+    """Use the new launcher arguments and keep an existing read-only setting."""
+    args = list(entry.get("args") or [])
     old = previous if isinstance(previous, list) else []
-    kept = [a for a in old if isinstance(a, str) and a in KEEP_ARGS]
-    return kept or None
+    args.extend(flag for flag in KEEP_ARGS if flag in old and flag not in args)
+    return args or None
 
 
 def _env(name: str) -> Path | None:

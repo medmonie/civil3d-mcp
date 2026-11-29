@@ -15,6 +15,7 @@ whose levels Civil 3D still changed is listed in the reply (levelMismatches).
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import re
@@ -756,7 +757,7 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- band table refresh (roadmap #6)
 
 
-def _bore_m(value: Any) -> float | None:
+def inner_diameter_m(value: Any) -> float | None:
     """Inner diameter in metres (the API reports catalogue units: metres in metric templates; > 10 means mm)."""
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
         return None
@@ -786,8 +787,13 @@ def band_line_from_drawing(target: Any, line_name: str, network: str, alignment:
     for station in (al["startStation"] + 0.001, al["endStation"] - 0.001):
         pt = call("alignment_station_to_point", {"alignment_name": alignment, "station": station, "target": target})
         ends.append((pt["easting"], pt["northing"]))
-    structures = call("list_structures", {"network_name": network, "limit": 5000, "target": target})["structures"]
-    pipes = {p["handle"]: p for p in call("list_pipes", {"network_name": network, "limit": 5000, "target": target})["pipes"]}
+    selectors = {"network_name": network, "limit": 5000, "target": target}
+    structure_list = call("list_structures", selectors)
+    pipe_list = call("list_pipes", selectors)
+    if structure_list.get("truncated") or pipe_list.get("truncated"):
+        raise ValueError(f"The part list for '{network}' was truncated. No edit was submitted.")
+    structures = structure_list["structures"]
+    pipes = {p["handle"]: p for p in pipe_list["pipes"]}
     down, d0 = _nearest(structures, ends[0])
     up, d1 = _nearest(structures, ends[1])
     if down is None or up is None or d0 > end_tolerance or d1 > end_tolerance:
@@ -814,7 +820,7 @@ def band_line_from_drawing(target: Any, line_name: str, network: str, alignment:
         row = pipes.get(h)
         if row is None:
             raise ValueError(f"Pipe {h} of the trace is not in network '{network}'.")
-        bore = _bore_m(row.get("innerDiameterOrWidth"))
+        bore = inner_diameter_m(row.get("innerDiameterOrWidth"))
         if bore is None:
             raise ValueError(f"Pipe {row['name']} has no inner diameter.")
         upstream, downstream = chain[i + 1], chain[i]
@@ -826,6 +832,38 @@ def band_line_from_drawing(target: Any, line_name: str, network: str, alignment:
                            "slope_permille": (inv_up - inv_down) / plan * 1000 if plan > 0 else None})
     return {"line": {"name": line_name, "nodes": chain, "pipes": line_pipes}, "nodes": nodes,
             "alignment": al, "ends": {"downstream": down["name"], "upstream": up["name"]}}
+
+
+def _legacy_band_handles(view: dict[str, Any], target: DrawingTarget) -> list[str]:
+    """Collect untagged legacy candidates by layer, entity type and geometry in this view's frame."""
+    handles: list[str] = []
+    left, right = view["extents"]["min"][0], view["extents"]["max"][0]
+    top = view["extents"]["min"][1] - TABLE_GAP
+    bottom = top - len(BAND_ROWS) * ROW_H
+    window = [left - TITLE_W - 0.5, bottom - 0.5, right + 0.5, top + 0.5]
+    for layer in (TEXT_LAYER, GRID_LAYER):
+        rows = call("list_entities", {"layer": layer, "window": window, "limit": 20000, "target": target})
+        if rows.get("truncated"):
+            raise ValueError("The band-table window lookup was truncated. No edit was submitted.")
+        candidates = []
+        for entity in rows["entities"]:
+            geometry = entity.get("geometry") or {}
+            if layer == GRID_LAYER and entity["type"] == "LINE":
+                points = [geometry.get("start"), geometry.get("end")]
+            elif layer == TEXT_LAYER and entity["type"] in ("TEXT", "MTEXT"):
+                points = [geometry.get("at")]
+            else:
+                continue
+            if all(point and window[0] <= point[0] <= window[2] and window[1] <= point[1] <= window[3]
+                   for point in points):
+                candidates.append(entity["handle"])
+        if candidates:
+            provenance = call("get_source_tags", {"handles": candidates, "limit": 20000, "target": target})
+            if provenance.get("truncated"):
+                raise ValueError("The band-table candidate tag lookup was truncated. No edit was submitted.")
+            tagged = {row["handle"] for row in provenance["objects"]}
+            handles.extend(h for h in candidates if h not in tagged)
+    return handles
 
 
 def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
@@ -842,16 +880,38 @@ def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
     erase_untagged = params.get("erase_untagged", True)
     if not isinstance(erase_untagged, bool):
         raise ValueError("'erase_untagged' must be true or false.")
-    network = params.get("network") or DEFAULTS["network"]
-    alignment = params.get("alignment") or line_name
-    view_name = params.get("profile_view") or f"{line_name} - Profile"
+    for field in ("network", "alignment", "profile_view"):
+        if field in params and (not isinstance(params[field], str) or not params[field].strip()):
+            raise ValueError(f"'{field}' must be nonempty text.")
+    network = params.get("network", DEFAULTS["network"])
+    alignment = params.get("alignment", line_name)
+    view_name = params.get("profile_view", f"{line_name} - Profile")
     material = params.get("material")
     if material is not None and not isinstance(material, str):
         raise ValueError("'material' must be text (written in the PIPE MATERIAL row; default: each pipe's part family).")
+    receipt = {"target": target, "request_id": request_id, "line": line_name,
+               "profileView": view_name, "network": network}
+    workflow = "band-table:" + hashlib.sha256(json.dumps(
+        [line_name, network, alignment, view_name, material, erase_untagged], sort_keys=True, allow_nan=False
+    ).encode("utf-8")).hexdigest()
+    if not dry_run:
+        status = call("get_edit_status", {"target": target, "request_id": request_id})
+        if status["state"] != "unknown":
+            if status.get("workflow") != workflow:
+                raise ValueError("This request_id already identifies a different or legacy edit. Check its edit status.")
+            if status["state"] == "pending":
+                return {**receipt, "built": False, "pending": True}
+            if status.get("retryable") is not True:
+                return {**receipt, "built": status.get("applied") is True, "replayed": True,
+                        "core": status.get("result") or status}
 
+    if call("get_drawing_info", {"target": target})["civilDrawingUnits"] != "Meters":
+        raise ValueError("Band-table refresh requires a Civil 3D drawing set to metres.")
     view = next((v for v in call("list_profile_views", {"target": target})["profileViews"] if v["name"] == view_name), None)
     if view is None or not isinstance(view.get("extents"), dict):
         raise ValueError(f"No profile view '{view_name}' with readable extents.")
+    if view.get("alignment") != alignment:
+        raise ValueError(f"Profile view '{view_name}' does not belong to alignment '{alignment}'.")
     data = band_line_from_drawing(target, line_name, network, alignment, material)
     # the table's x positions follow the chainage from the line's downstream end (the alignment start)
     shifted = {**view, "stationStart": view["stationStart"] - data["alignment"]["startStation"]}
@@ -860,16 +920,15 @@ def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
 
     # the old table: by its tag (imports since 0.25), else - a 0.24 import - the band layers inside its frame
     old = call("get_source_tags", {"source": tag["source"], "source_id": line_name, "limit": 20000, "target": target})
-    handles = [o["handle"] for o in old.get("objects", []) if (o.get("source") or "") == tag["source"]]
+    if old.get("truncated"):
+        raise ValueError("The band-table tag lookup was truncated. No edit was submitted.")
+    handles = [o["handle"] for o in old.get("objects", []) if o["source"].casefold() == tag["source"].casefold()]
     found_by = "tag" if handles else None
     if not handles and erase_untagged:
-        left, right = view["extents"]["min"][0], view["extents"]["max"][0]
-        top = view["extents"]["min"][1] - TABLE_GAP
-        bottom = top - len(BAND_ROWS) * ROW_H
-        window = [left - TITLE_W - 0.5, bottom - 0.5, right + 0.5, top + 0.5]
-        for layer in (TEXT_LAYER, GRID_LAYER):
-            rows = call("list_entities", {"layer": layer, "window": window, "limit": 20000, "target": target})
-            handles += [e["handle"] for e in rows.get("entities", [])]
+        handles = _legacy_band_handles(view, target)
+        if handles and not dry_run and "erase_untagged" not in params:
+            raise ValueError(f"Found {len(handles)} untagged band-layer candidates in the frame. "
+                             "Review the frame, then set erase_untagged=true to replace them or false to keep them.")
         found_by = "window" if handles else None
 
     ops: list[dict[str, Any]] = [
@@ -878,7 +937,7 @@ def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
     ]
     ops.extend({"op": "entity_erase", "handles": handles[i:i + 5000]} for i in range(0, len(handles), 5000))
     ops.extend({"op": "draw_annotations", "items": draw[i:i + 5000]} for i in range(0, len(draw), 5000))
-    batch = {"operations": ops, "target": target, "request_id": request_id, "dry_run": dry_run}
+    batch = {"operations": ops, "target": target, "request_id": request_id, "dry_run": dry_run, "workflow": workflow}
     _check_batch(batch, "band table refresh")
     result = call("edit", batch, timeout=EDIT_TIMEOUT)
     if result.get("state") == "pending":
@@ -887,8 +946,7 @@ def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
     applied = result.get("applied") is True
     nodes = data["nodes"]
     return {
-        "built": applied, "dryRun": dry_run, "target": target, "request_id": request_id, "line": line_name,
-        "profileView": view_name, "network": network, "from": data["ends"]["downstream"], "to": data["ends"]["upstream"],
+        **receipt, "built": applied, "dryRun": dry_run, "from": data["ends"]["downstream"], "to": data["ends"]["upstream"],
         "structures": [nodes[h]["label"] for h in data["line"]["nodes"]],
         "pipes": [{"name": p["label"], "invertUp": round(p["inv_start"], 3), "invertDown": round(p["inv_stop"], 3),
                    "diameterMm": p["nominal_mm"],
