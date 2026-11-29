@@ -49,6 +49,7 @@ internal static class GravityRead
                 handle = H(x.id),
                 partFamily = Safe(() => pipe.PartFamilyName),
                 partSize = Safe(() => pipe.PartSizeName),
+                description = Safe(() => pipe.Description),
                 innerDiameterOrWidth = Safe(() => pipe.InnerDiameterOrWidth),   // API units of the catalog (metres in metric templates)
                 slope = Safe(() => pipe.Slope),   // ratio (m/m), not percent
                 length3d = Safe(() => R3(pipe.Length3D)),
@@ -73,6 +74,7 @@ internal static class GravityRead
                 handle = H(x.id),
                 partFamily = Safe(() => s.PartFamilyName),
                 partSize = Safe(() => s.PartSizeName),
+                description = Safe(() => s.Description),
                 location = Safe(() => P3(s.Location)),
                 rimElevation = Safe(() => R3(s.RimElevation)),
                 sumpElevation = Safe(() => R3(s.SumpElevation)),

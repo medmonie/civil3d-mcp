@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.24 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.25 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -266,7 +266,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 84 read actions, 9 QA / help / import / sheet actions, and 165 edit operations inside the
+One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 165 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return
@@ -285,10 +285,11 @@ by the AI client with your criteria, on top of this data.
 | Corridors | Corridors with baselines, regions and corridor surfaces; a corridor section at a station (points, links and shapes with codes); assemblies with their subassemblies |
 | Gravity networks | Networks, pipes (size, slope, length, connections), structures (rim, sump), parts lists with families and sizes, every catalogue field of a part (`get_part_data`), ground and cover along every pipe, hydraulic grade lines next to crown and rim levels, distances between the pipes of two networks (gravity and pressure) |
 | Pressure networks | Networks, pipes (diameters, lengths, cover), fittings, appurtenances, pipe runs, parts lists and sizes |
-| Networks and editing aids (0.24) | `network_trace` (parts between two parts), `get_source_tags` (import provenance), TIN triangles and vertices, alignment stations and distances, existing view frames / match lines and Civil 3D tables, AutoCAD groups |
+| Networks and editing aids (0.24, 0.25) | `network_trace` (parts between two parts), `get_source_tags` (import provenance), TIN triangles and vertices, alignment stations and distances, existing view frames / match lines and Civil 3D tables, AutoCAD groups, records purge would remove (`list_unused`), profile view point ↔ station / elevation (`profile_view_point`), superelevation cross slopes (`alignment_cross_slope`) |
 | Coordinate system | The drawing's coordinate system (zone, projection, datum, units) and transformation settings, search Civil 3D's library of systems, convert points between drawing coordinates and longitude / latitude; set the system with `coordinate_system_set` |
 | Styles and meta | Style names of each kind (including band and label styles), what a style contains (`get_style`), edit-permission state, API introspection |
-| QA | Layer names against a naming pattern; objects still carrying Civil 3D's default names |
+| QA | Layer names against a naming pattern; objects still carrying Civil 3D's default names; `qa_checks` (0.25): objects on layer 0, records purge would remove, structures with no pipes, gravity pipes with a free end, out-of-date surfaces and corridors |
+| Model vs drawing (0.25) | `model_compare`: a SewerGEMS or WaterGEMS export against the network in the drawing by import tag (element ID) - levels, sizes, lengths, positions, connectivity and flow direction, material, parts on one side only. Facts beyond the given tolerances |
 | Import | Check a Bentley SewerGEMS export (see below) |
 
 ### Edit (after the one-time permission)
@@ -319,6 +320,8 @@ rename table `Output Of Lisp.csv`, then build it."*
 |---|---|---|
 | 1 | `sewergems_check` | Reads the export and reports manholes, conduits, drop manholes, the profile lines it would make, and any problem: a conduit pointing to a missing manhole, a pipe flowing uphill, a crown above ground, a table length that does not match the manhole positions, a manhole with two outlets. Nothing is drawn. |
 | 2 | `sewergems_import` | Builds it in the open drawing identified by `target`. Pass a unique `request_id` for the import. |
+| later | `model_compare` (model: sewergems) | After edits in Civil 3D (or a new SewerGEMS run): lists where the drawing and the export differ, part by part. |
+| later | `band_table_refresh` | Redraws one line's band table from the drawing as it is now (rims, inverts, depths, chainage, slopes, sizes), replacing the old table in one transaction. Band tables drawn since 0.25 are tagged; older ones are found inside their frame. |
 
 **Input.** The SewerGEMS *full output* workbook (`.xlsx`, sheets `Manhole`, `Outfall`, `Conduit`). FlexTable CSVs also
 work if they include the X and Y columns. Use metres for coordinates, lengths and elevations, millimetres for
@@ -536,6 +539,8 @@ server/                     the MCP server (Python)
   catalog.py                names, descriptions and parameters of every action shown to MCP clients
   bridge_client.py          talks to the plugin
   qa.py                     QA checks computed from read actions
+  model_compare.py          SewerGEMS / WaterGEMS export vs the drawing (by import tag)
+  sewergems.py, watergems.py, sheets.py   imports, band table refresh, plan & profile sheets
 tests/                      smoke_test.py (no Civil 3D), live_read.py, live_edit.py, fake_bridge.py, *.bat launchers
 tools/                      gen_docs.py (docs/ACTIONS.md), typecheck/ (compile without deploying), apitool/ (API signatures)
 package/, build_package.bat the installer zip and the source zip
@@ -576,6 +581,11 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
 | MCP protocol (stdio handshake, stale target, dry run, rollback, replay), live on an empty Drawing1 | `tests\run_protocol.bat` | `tests\results\protocol.txt` |
 | 0.24 part A (#69 network edits, #70 UDP / parcel / point group data, #71 property_set, #72 source tags, #73 pressure runs), live | `tests\run_v024a.bat` | `tests\results\v024a.txt` |
 | 0.24 part B (#74 labels, #75 TIN editing, #76 command_run, #77 alignment extras, #78 plan production reads, #79 AutoCAD extras), live | `tests\run_v024b.bat` | `tests\results\v024b.txt` |
+| 0.25 (#8 model_compare, #6 band_table_refresh, #19 qa_checks), offline | `python tests\model_compare_test.py` | console |
+| 0.25 (#8, #6, #19, structure_resize to levels, batch TIN deletes, profile_view_point, alignment_cross_slope), live in a new **metric** drawing | `tests\run_v025.bat` | `tests\results\v025.txt` |
+| 0.25 WaterGEMS: import tags, objectDescription, model_compare watergems, live right after `run_watergems.bat` | `tests\run_v025_water.bat` | `tests\results\v025_water.txt` |
+| Owed live tests (crossing pressure labels, split profile views), in the WaterGEMS test copy | `tests\run_v025_debt.bat` | `tests\results\v025_debt.txt` |
+| #18 block attribute round trip with a real title block (`..\Drawing with title block attribute\*.dwg`, read without opening), live in a new drawing | `tests\run_v025_blocks.bat` | `tests\results\v025_blocks.txt` |
 | Compact tool description (C3D_MCP_COMPACT) and multi-topic help, offline | `python tests\compact_test.py` | console |
 | 0.23 (file boundary, points_export, permission retry, coordinate system, whole-number checks), live | `tests\run_v023.bat` | `tests\results\v023.txt` |
 | 0.23 file policy, bridge-client deadline / cancellation, SDK guard (offline; part of the smoke test) | `python tests\policy_test.py` | console |

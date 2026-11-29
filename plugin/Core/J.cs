@@ -87,7 +87,7 @@ internal static class J
     public static int NeedIndex(JsonElement p, string name, int max) =>
         Has(p, name) ? IndexParam(p, name, 0, max) : throw new ArgumentException($"Missing whole-number parameter '{name}'.");
 
-    private static double Number(JsonElement v, string what)
+    public static double Number(JsonElement v, string what)
     {
         if (v.ValueKind != JsonValueKind.Number) throw new ArgumentException($"{what} must be a number.");
         double d = v.GetDouble();

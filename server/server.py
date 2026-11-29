@@ -24,6 +24,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import StrictBool
 
 import catalog
+import model_compare
 import qa
 import sewergems
 import watergems
@@ -104,6 +105,10 @@ def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allo
         if not allow_edit:
             raise ValueError("pp_sheets_create needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
         return _write_result(name, sheets.build(params))
+    if name == "band_table_refresh":
+        if not allow_edit:
+            raise ValueError("band_table_refresh needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
+        return _write_result(name, sewergems.band_refresh(params))
     if name == "watergems_import":
         if not allow_edit:
             raise ValueError("WaterGEMS import needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
@@ -123,6 +128,10 @@ def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allo
         return qa.check_layer_names(pattern, skip_xrefs)
     if name == "check_default_names":
         return qa.check_default_names(params.get("target"))
+    if name == "qa_checks":
+        return qa.qa_checks(params)
+    if name == "model_compare":
+        return model_compare.compare(params)
     if name == "sewergems_check":
         return sewergems.check(params)
     if name == "watergems_check":

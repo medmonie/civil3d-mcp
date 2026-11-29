@@ -76,9 +76,23 @@ internal static class TinOps
         foreach (var r in Rows(p, "add_lines", 4, "surface_tin_edit"))
         { s.AddLine(Vertex(s, r[0], r[1], tol, "add_lines start"), Vertex(s, r[2], r[3], tol, "add_lines end")); Count("linesAdded"); }
         foreach (var r in Rows(p, "swap_edges", 2, "surface_tin_edit")) { s.SwapEdge(Edge(s, r[0], r[1], "swap_edges")); Count("edgesSwapped"); }
-        foreach (var r in Rows(p, "delete_lines", 2, "surface_tin_edit")) { s.DeleteLine(Edge(s, r[0], r[1], "delete_lines")); Count("linesDeleted"); }
-        foreach (var r in Rows(p, "delete_vertices", 2, "surface_tin_edit"))
-        { s.DeleteVertex(Vertex(s, r[0], r[1], tol, "delete_vertices")); Count("verticesDeleted"); }
+        // Deletions: every edge / vertex is found first, then removed in one surface operation (DeleteLines /
+        // DeleteVertices) - one entry in the surface definition instead of one per item, and no item is looked up in a
+        // triangulation the earlier deletions already changed.
+        static string Key(Point3d q) => $"{Math.Round(q.X, 4)},{Math.Round(q.Y, 4)}";
+        static string EdgeKey(CivilDb.TinSurfaceEdge e)
+        {
+            string a = Key(e.Vertex1.Location), b = Key(e.Vertex2.Location);
+            return string.CompareOrdinal(a, b) < 0 ? a + "|" + b : b + "|" + a;
+        }
+        var edges = Rows(p, "delete_lines", 2, "surface_tin_edit").Select(r => Edge(s, r[0], r[1], "delete_lines"))
+            .GroupBy(EdgeKey).Select(g => g.First()).ToList();   // two points on one edge delete it once
+        if (edges.Count == 1) s.DeleteLine(edges[0]); else if (edges.Count > 1) s.DeleteLines(edges);
+        if (edges.Count > 0) done["linesDeleted"] = edges.Count;
+        var doomed = Rows(p, "delete_vertices", 2, "surface_tin_edit").Select(r => Vertex(s, r[0], r[1], tol, "delete_vertices"))
+            .GroupBy(v => Key(v.Location)).Select(g => g.First()).ToList();
+        if (doomed.Count == 1) s.DeleteVertex(doomed[0]); else if (doomed.Count > 1) s.DeleteVertices(doomed);
+        if (doomed.Count > 0) done["verticesDeleted"] = doomed.Count;
         if (DblParam(p, "raise") is double dz) { s.RaiseSurface(dz); Count("raised"); }
         if (Has(p, "raise_inside"))
         {

@@ -21,9 +21,9 @@ This file has two parts: what the Civil 3D MCP does today (v0.16.0), and what co
 
 ---
 
-## 1. What it does today (v0.24.0)
+## 1. What it does today (v0.25.0)
 
-84 read actions and 165 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
+87 read actions and 165 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
 
 | Area | Read | Create / edit |
 |---|---|---|
@@ -59,9 +59,9 @@ Effort and priority for each item. **Why** says what it saves or unblocks.
 | 3 | ~~Sewer design checks report~~ | → skill | Same: the client compares MCP facts with the code or project criteria. The data it needs was added in 0.16. |
 | 4 | ~~WaterGEMS import~~ | done | Done in 0.11.0. Next: exact PVC parts once the parts list has them, hydrant branches, reducers and crosses. |
 | 5 | ~~**Civil 3D 2024 / 2025 support**~~ ✅ 0.12 | M–L | Done: one DLL per release (2024, 2025, 2027). 2026 still to build and test (.NET 8, same as 2025). |
-| 6 | **Band table refresh** | S | Redraw the LISP-style band table for one line after the network or ground changes, without re-importing. |
+| 6 | ✅ 0.25 **Band table refresh** | S | Redraw the LISP-style band table for one line after the network or ground changes, without re-importing. |
 | 7 | ~~Crossing and clearance check~~ ✅ 0.15 | M | `network_interference` gives the distance between pipes of two networks (gravity or pressure); the minimum is the client's criterion. |
-| 8 | **SewerGEMS model vs drawing check** | M | After an import, compare the drawing's network (names, inverts, sizes, lengths) with the export and list differences, so later edits in Civil 3D can be checked against the model. |
+| 8 | ✅ 0.25 **SewerGEMS model vs drawing check** (`model_compare`, SewerGEMS and WaterGEMS) | M | After an import, compare the drawing's network (names, inverts, sizes, lengths) with the export and list differences, so later edits in Civil 3D can be checked against the model. |
 
 ### P1 — sheets and AutoCAD (done in 0.13, pending live test of each)
 
@@ -177,8 +177,8 @@ diffed.
 | 15 | ✅ 0.22 **Profile view labels for parts** | S | `profile_view_labels_add`: gravity pipe and structure labels, pressure pipe / fitting / appurtenance labels in a profile view; parts already labelled are skipped. |
 | 16 | ✅ 0.22 **Earthwork volumes for corridors** | M | Material list EG vs corridor surface, then `get_material_volumes` with `from_station` / `to_station`. Corridor surfaces are now rebuilt after each corridor rebuild. |
 | 17 | **Batch drawings** | M | Run the same read or QA action over every drawing in a folder, e.g. checking layer standards on a submittal set. |
-| 18 | **Block attribute round-trip test** | S | Live test of block definition, insertion and attribute editing (already coded, not yet tested live). |
-| 19 | **More QA checks** | S each | Objects on layer 0, unreferenced styles, structures with no pipes, pipes with no end structure, out-of-date corridors and surfaces. |
+| 18 | ✅ 0.25 **Block attribute round-trip test** | S | Live test of block definition, insertion and attribute editing (already coded, not yet tested live). |
+| 19 | ✅ 0.25 **More QA checks** (`qa_checks`) | S each | Objects on layer 0, unreferenced styles, structures with no pipes, pipes with no end structure, out-of-date corridors and surfaces. |
 
 ### P3 — later or blocked
 

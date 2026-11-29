@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.25.0
+
+Phase 1 of `claude/PHASES.md`: the round-trips the 0.24 import tags were for, QA checks and four small API closures.
+Tested live on Civil 3D 2027: `tests\run_v025.bat` 25 / 25 (SewerGEMS sample in a new metric drawing),
+`run_watergems.bat` ALL PASS and `run_v025_water.bat` 5 / 5 (WaterGEMS import tags 175 / 175, model_compare identical
+on a fresh import), split profile views via `property_set` PASS, and #18 the block attribute round trip `run_v025_blocks.bat` 9 / 9
+(a real A1 title block with 12 attributes, copied with `block_import` from a drawing read without opening it). Offline: `tests/model_compare_test.py` 10 tests and the
+existing suites OK. Built for 2024 / 2025 / 2027 (laptop build: 0 errors).
+
+Still not tested live: `crossing_pressure_labels_add` (the water sample has no pipe crossing a main: needs a crossing
+fixture).
+
+**New: model vs drawing (#8)**
+- `model_compare` (model: sewergems | watergems): the export against the network in the drawing, matched by the import
+  tag (element ID) and, for untagged parts, by the name the import gives them. SewerGEMS: structure position, rim,
+  sump, name; pipe inverts at both ends, inner diameter, plan length, connectivity and flow direction. WaterGEMS: pipes
+  cut into pieces by the import compared as one (lengths summed, end positions), material and size from the
+  description, minimum cover against the import's cover (only when the network has a reference surface); PRVs. Pipe
+  ends may stop short of their node by `fitting` (0.3 m) at fittings and valves (measured live: 0.055 - 0.27 m). Parts only in the model / only in the drawing, duplicate
+  tags. Facts beyond `tolerances` (level 5 mm, length / position 50 mm, diameter 5 %), no pass / fail.
+
+**New: band table refresh (#6)**
+- `band_table_refresh`: one SewerGEMS line's drawn band table redrawn from the drawing as it is now - the chain of
+  structures along the line's alignment (`network_trace` between the structures at its ends), today's rims, pipe
+  inverts, depths, chainage, slopes and sizes - erasing the old table in the same transaction.
+- The SewerGEMS import now tags every line and text of its band tables (`band table: <network>`, line name, run), so
+  the refresh finds them by tag; tables of 0.24 imports are found by their layers inside the table frame
+  (`erase_untagged`, default true).
+- Drawing operations (`draw_line`, `draw_text`, `draw_annotations` items, ...) accept `source_id` + `source` (+ `run`)
+  and write the import tag on what they draw.
+
+**New: QA checks (#19)**
+- `qa_checks`: objects on layer 0 (model space), records purge would remove, structures with no pipes, gravity pipes
+  with a free end, out-of-date surfaces and corridors. Counts and handles.
+- Read `list_unused`: what purge would remove now, without edit permission. `list_surfaces` reports `outOfDate`.
+
+**New: small API closures**
+- `structure_resize` with `rim` / `sump`: resize junction structures to levels (`ResizeJunctionStructure`), then pin the
+  levels (automatic rim and sump control off): live, Civil 3D's automatic control otherwise kept the old levels.
+- `surface_tin_edit`: all deleted lines (and all deleted vertices) in one surface operation (`DeleteLines` /
+  `DeleteVertices`); an edge or vertex given twice is deleted once.
+- Read `profile_view_point`: drawing points -> station / elevation and back (`FindStationAndElevationAtXY`).
+- Read `alignment_cross_slope`: superelevation cross slopes per lane / shoulder at stations (`GetCrossSlopeAtStation`).
+- `list_pressure_pipes`, fittings and appurtenances report the object description (`objectDescription`, what the
+  WaterGEMS labels show); `list_pipes` / `list_structures` report `description`.
+
 ## 0.24.0
 
 The API gap packages of roadmap #69 - #80 (`docs/API_GAP_0.23.md`). Tested live on Civil 3D 2027: `tests\run_v024a.bat`

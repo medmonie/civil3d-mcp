@@ -84,4 +84,75 @@ internal static class AlignmentExtraOps
         }
         return new { alignment = a.Name, other = other.Name, rows };
     });
+
+    /// <summary>Profile view coordinates both ways: drawing points -> station / elevation (FindStationAndElevationAtXY),
+    /// station / elevation pairs -> drawing points (FindXYAtStationAndElevation).</summary>
+    public static object ProfileViewPoint(JsonElement p) => WithRead<object>((db, tr) =>
+    {
+        var pv = FindProfileView(Civ, tr, NeedStr(p, "profile_view"));
+        var points = Has(p, "points") ? PtList(p, "points", "profile_view_point points", 1, 5000) : new List<Point3d>();
+        var pairs = ArrParam(p, "stations", 5000);
+        if (points.Count == 0 && pairs.Count == 0)
+            throw new ArgumentException("profile_view_point: give points [[x, y], ...] and / or stations [[station, elevation], ...].");
+        var fromXy = points.Select(q =>
+        {
+            double st = 0, el = 0;
+            bool ok;
+            try { ok = pv.FindStationAndElevationAtXY(q.X, q.Y, ref st, ref el); } catch { ok = false; }
+            return (object)new { at = new[] { R3(q.X), R3(q.Y) }, inside = ok, station = ok ? R3(st) : (double?)null, elevation = ok ? R3(el) : (double?)null };
+        }).ToList();
+        var toXy = pairs.Select((e, i) =>
+        {
+            if (e.ValueKind != JsonValueKind.Array || e.GetArrayLength() != 2)
+                throw new ArgumentException($"profile_view_point: stations item {i + 1} must be [station, elevation].");
+            double st = Number(e[0], "station"), el = Number(e[1], "elevation"), x = 0, y = 0;
+            bool ok;
+            try { ok = pv.FindXYAtStationAndElevation(st, el, ref x, ref y); } catch { ok = false; }
+            return (object)new { station = R3(st), elevation = R3(el), inside = ok, at = ok ? new[] { R3(x), R3(y) } : null };
+        }).ToList();
+        return new
+        {
+            profileView = pv.Name, stationRange = new[] { R3(pv.StationStart), R3(pv.StationEnd) },
+            elevationRange = new[] { R3(pv.ElevationMin), R3(pv.ElevationMax) },
+            fromPoints = fromXy, fromStations = toXy,
+            note = "inside: false when the point or the station / elevation is outside the view's graph.",
+        };
+    });
+
+    private static readonly (string Name, Autodesk.Civil.SuperelevationCrossSegmentType Type)[] CrossSegments =
+    {
+        ("left_outside_shoulder", Autodesk.Civil.SuperelevationCrossSegmentType.LeftOutShoulderCrossSlope),
+        ("left_outside_lane", Autodesk.Civil.SuperelevationCrossSegmentType.LeftOutLaneCrossSlope),
+        ("left_inside_lane", Autodesk.Civil.SuperelevationCrossSegmentType.LeftInLaneCrossSlope),
+        ("left_inside_shoulder", Autodesk.Civil.SuperelevationCrossSegmentType.LeftInShoulderCrossSlope),
+        ("right_inside_shoulder", Autodesk.Civil.SuperelevationCrossSegmentType.RightInShoulderCrossSlope),
+        ("right_inside_lane", Autodesk.Civil.SuperelevationCrossSegmentType.RightInLaneCrossSlope),
+        ("right_outside_lane", Autodesk.Civil.SuperelevationCrossSegmentType.RightOutLaneCrossSlope),
+        ("right_outside_shoulder", Autodesk.Civil.SuperelevationCrossSegmentType.RightOutShoulderCrossSlope),
+    };
+
+    /// <summary>Cross slopes of an alignment's superelevation at stations (Alignment.GetCrossSlopeAtStation), per
+    /// lane / shoulder segment. Facts only: the slopes Civil 3D computes from the superelevation data.</summary>
+    public static object AlignmentCrossSlope(JsonElement p) => WithRead<object>((db, tr) =>
+    {
+        var a = FindAlignment(Civ, tr, NeedStr(p, "alignment"));
+        var stations = NumList(p, "stations", 2000);
+        if (stations.Count == 0) throw new ArgumentException("alignment_cross_slope: give stations [..].");
+        bool smoothing = BoolParam(p, "smoothing") ?? true;
+        var wanted = Has(p, "segments") ? ArrParam(p, "segments", 8).Select(e => e.GetString() ?? "").ToList() : null;
+        var segs = CrossSegments.Where(x => wanted == null || wanted.Contains(x.Name)).ToList();
+        if (wanted != null && segs.Count != wanted.Count)
+            throw new ArgumentException("alignment_cross_slope: segments are " + string.Join(", ", CrossSegments.Select(x => x.Name)) + ".");
+        var rows = stations.Select(st =>
+        {
+            var slopes = new Dictionary<string, object?>();
+            foreach (var (name, type) in segs)
+            {
+                try { slopes[name] = Math.Round(a.GetCrossSlopeAtStation(st, type, smoothing), 6); }
+                catch (Exception ex) { slopes[name] = null; slopes[name + "Error"] = ex.Message; }
+            }
+            return new { station = R3(st), slopes };
+        }).ToList();
+        return new { alignment = a.Name, smoothing, units = "ratio (m/m), with the sign Civil 3D reports", rows };
+    });
 }

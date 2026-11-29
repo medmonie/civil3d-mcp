@@ -216,17 +216,37 @@ internal static class NetworkEditOps
         return new { end = end.ToString().ToLowerInvariant(), location = where.ToString(), before, after = PipeFacts(c.Tr, pipe) };
     }
 
-    /// <summary>Resize structures to the depth of their connected pipes (Civil 3D's own rule).</summary>
+    /// <summary>Resize structures to the depth of their connected pipes (Civil 3D's own rule), or - with rim and / or
+    /// sump - resize a junction structure to given levels (Structure.ResizeJunctionStructure, same part family).</summary>
     private static object StructureResize(EditContext c, JsonElement p)
     {
         var results = new List<object>();
         var list = Has(p, "structures") ? ArrParam(p, "structures", 2000).Select(e => e.GetString() ?? "").ToList() : new List<string> { NeedStr(p, "structure") };
+        double? newRim = DblParam(p, "rim"), newSump = DblParam(p, "sump");
+        bool toLevels = newRim != null || newSump != null;
         foreach (var text in list)
         {
             var st = (CivilDb.Structure)c.Tr.GetObject(PartId(c.Tr, c.Db, c.Civ, text, StrParam(p, "network"), false, "structure_resize"), OpenMode.ForWrite);
             double rim = st.RimElevation, sump = st.SumpElevation;
-            bool ok = st.ResizeByPipeDepths();
-            results.Add(new { name = st.Name, handle = H(st.ObjectId), resized = ok, before = new { rim = R3(rim), sump = R3(sump) },
+            bool ok;
+            if (toLevels)
+            {
+                double r = newRim ?? rim, s = newSump ?? sump;
+                if (r <= s) throw new ArgumentException($"structure_resize: rim {R3(r)} must be above sump {R3(s)} ({st.Name}).");
+                var family = (CivilStyles.PartFamily)c.Tr.GetObject(st.PartFamilyId, OpenMode.ForRead);
+                try { st.ResizeJunctionStructure(family.GUID, r, s); }
+                catch (Exception ex) when (ex is not ArgumentException)
+                {
+                    throw new InvalidOperationException($"structure_resize: Civil 3D refused to resize {st.Name} to rim {R3(r)} / sump {R3(s)} " +
+                                                        $"(only junction structures can be resized to levels): {ex.Message}");
+                }
+                // ResizeJunctionStructure sizes the part; the levels only stick with Civil 3D's automatic rim (surface)
+                // and sump (depth) control switched off (verified live): pin them as structure_set does.
+                GravityOps.SetLevels(st, newRim != null ? r : null, newSump != null ? s : null);
+                ok = Math.Abs(st.RimElevation - r) < 0.001 && Math.Abs(st.SumpElevation - s) < 0.001;
+            }
+            else ok = st.ResizeByPipeDepths();
+            results.Add(new { name = st.Name, handle = H(st.ObjectId), resized = ok, mode = toLevels ? "levels" : "pipe_depths", before = new { rim = R3(rim), sump = R3(sump) },
                               after = new { rim = R3(st.RimElevation), sump = R3(st.SumpElevation) } });
         }
         return new { structures = results };

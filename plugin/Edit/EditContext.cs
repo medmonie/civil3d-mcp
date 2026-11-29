@@ -82,11 +82,13 @@ internal sealed class EditContext
     }
 
     /// <summary>Add a new entity to model space, or to the paper space of the operation's 'layout', applying its
-    /// 'layer' and 'color' when given.</summary>
+    /// 'layer' and 'color' when given, and its import tag ('source_id' + 'source', optional 'run') when given, so drawn
+    /// annotation (e.g. a band table) can be found again with get_source_tags.</summary>
     public ObjectId Append(Entity e, JsonElement p)
     {
         var id = Append(e, StrParam(p, "layer"), Space(p));
         if (Has(p, "color")) e.Color = Aci(p);
+        if (Provenance.FromSpec(p, p) is { } tag) Provenance.Write(Tr, Db, e, tag);
         return id;
     }
 

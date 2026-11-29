@@ -465,11 +465,18 @@ def _runs(values: list[Any]) -> list[tuple[int, int, Any]]:
     return out
 
 
-def band_table(line: dict[str, Any], nodes: dict[str, Any], view: dict[str, Any]) -> list[dict[str, Any]]:
+def band_tag(network: str, line_name: str, run: str | None = None) -> dict[str, str]:
+    """Import tag of the drawn band table of one line: band_table_refresh finds the old table by it."""
+    return {"source": f"band table: {network}", "source_id": line_name, **({"run": run} if run else {})}
+
+
+def band_table(line: dict[str, Any], nodes: dict[str, Any], view: dict[str, Any],
+               tag: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Edit operations that draw the band table of one line under its profile view.
 
     view: the profile view as list_profile_views returns it (extents and stationStart): the view is drawn at 1:1
-    horizontally, so station s sits at x = left edge + (s - stationStart)."""
+    horizontally, so station s sits at x = left edge + (s - stationStart). tag (band_tag): written on every line and
+    text, so the table can be found and redrawn later."""
     chain, pipes = line["nodes"], line["pipes"]
     st = stations(nodes, chain)
     left, right = view["extents"]["min"][0], view["extents"]["max"][0]
@@ -478,11 +485,13 @@ def band_table(line: dict[str, Any], nodes: dict[str, Any], view: dict[str, Any]
     row_bottom = [top - ROW_H * (k + 1) for k in range(len(BAND_ROWS))]
     ops: list[dict[str, Any]] = []
 
+    extra = dict(tag or {})
+
     def line_op(a, b):
-        ops.append({"op": "draw_line", "start": a, "end": b, "layer": GRID_LAYER})
+        ops.append({"op": "draw_line", "start": a, "end": b, "layer": GRID_LAYER, **extra})
 
     def text(t, at, rot=0.0, h=TEXT_H):
-        ops.append({"op": "draw_text", "text": t, "at": at, "height": h, "rotation_deg": rot, "layer": TEXT_LAYER})
+        ops.append({"op": "draw_text", "text": t, "at": at, "height": h, "rotation_deg": rot, "layer": TEXT_LAYER, **extra})
 
     def vtext(t, xc, row, dx=0.0):
         """A value written upwards, centred on x = xc + dx, near the bottom of the row."""
@@ -501,7 +510,7 @@ def band_table(line: dict[str, Any], nodes: dict[str, Any], view: dict[str, Any]
     for k, title in enumerate(BAND_ROWS):
         if "{" in title:   # formatted title: multiline text, placed by its top-left corner
             ops.append({"op": "draw_mtext", "text": title, "at": [left - TITLE_W + 3.0, row_bottom[k] + (ROW_H + TITLE_H) / 2],
-                        "height": TITLE_H, "layer": TEXT_LAYER})
+                        "height": TITLE_H, "layer": TEXT_LAYER, **extra})
         else:
             text(title, [left - TITLE_W + 3.0, row_bottom[k] + (ROW_H - TITLE_H) / 2], h=TITLE_H)
 
@@ -544,7 +553,8 @@ def band_table(line: dict[str, Any], nodes: dict[str, Any], view: dict[str, Any]
 
 
 def _finish_ops(origin: list[float], lines: list[dict[str, Any]], nodes: dict[str, Any],
-                views: dict[str, Any], gap: float, draw_tables: bool) -> list[dict[str, Any]]:
+                views: dict[str, Any], gap: float, draw_tables: bool,
+                network: str | None = None, run: str | None = None) -> list[dict[str, Any]]:
     moves, top = [], origin[1]
     annotations: list[dict[str, Any]] = []
     for line in lines:
@@ -560,7 +570,7 @@ def _finish_ops(origin: list[float], lines: list[dict[str, Any]], nodes: dict[st
         top -= y1 - y0 + gap + (TABLE_HEIGHT if draw_tables else 0)
         if draw_tables:
             moved = {**view, "extents": {"min": [x0 + dx, y0 + dy], "max": [x1 + dx, y1 + dy]}}
-            annotations.extend(band_table(line, nodes, moved))
+            annotations.extend(band_table(line, nodes, moved, band_tag(network, line["name"], run) if network else None))
 
     if annotations:
         moves.extend([
@@ -700,7 +710,7 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
             finish = {**finish, **(status.get("result") or status)}
         else:
             views = {v["name"]: v for v in call("list_profile_views", {"target": target})["profileViews"]}
-            finish_ops = _finish_ops(origin, lines, nodes, views, gap, draw_tables)
+            finish_ops = _finish_ops(origin, lines, nodes, views, gap, draw_tables, net, run_label)
             if finish_ops:
                 batch = {"operations": finish_ops, "target": target, "request_id": finish_id}
                 _check_batch(batch, "profile layout and bands")
@@ -740,4 +750,150 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
         "presentation": "applied" if styled else None,
         "bandTables": len(lines) if draw_tables and built else 0,
         "warnings": core.get("warnings", []) + finish.get("warnings", []),
+    }
+
+
+# --------------------------------------------------------------------------- band table refresh (roadmap #6)
+
+
+def _bore_m(value: Any) -> float | None:
+    """Inner diameter in metres (the API reports catalogue units: metres in metric templates; > 10 means mm)."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+        return None
+    return value / 1000.0 if value > 10 else float(value)
+
+
+def _nearest(structures: list[dict[str, Any]], xy: tuple[float, float]) -> tuple[dict[str, Any] | None, float]:
+    best, dist = None, math.inf
+    for s in structures:
+        loc = s.get("location")
+        if isinstance(loc, list) and len(loc) >= 2:
+            d = math.hypot(loc[0] - xy[0], loc[1] - xy[1])
+            if d < dist:
+                best, dist = s, d
+    return best, dist
+
+
+def band_line_from_drawing(target: Any, line_name: str, network: str, alignment: str,
+                           material: str | None = None, end_tolerance: float = 0.5) -> dict[str, Any]:
+    """The values of one line's band table read back from the drawing: the chain of structures along the line's
+    alignment (downstream end first, as the import draws it), with today's rims, sumps, pipe inverts, sizes, slopes."""
+    al = next((a for a in call("list_alignments", {"target": target})["alignments"] if a["name"] == alignment), None)
+    if al is None:
+        raise ValueError(f"No alignment '{alignment}'. The import names it after the line (e.g. LINE1).")
+    ends = []
+    # list_alignments rounds stations to mm: 1 mm inside, or the rounded end can lie past the alignment's real end
+    for station in (al["startStation"] + 0.001, al["endStation"] - 0.001):
+        pt = call("alignment_station_to_point", {"alignment_name": alignment, "station": station, "target": target})
+        ends.append((pt["easting"], pt["northing"]))
+    structures = call("list_structures", {"network_name": network, "limit": 5000, "target": target})["structures"]
+    pipes = {p["handle"]: p for p in call("list_pipes", {"network_name": network, "limit": 5000, "target": target})["pipes"]}
+    down, d0 = _nearest(structures, ends[0])
+    up, d1 = _nearest(structures, ends[1])
+    if down is None or up is None or d0 > end_tolerance or d1 > end_tolerance:
+        raise ValueError(f"No structure of network '{network}' within {end_tolerance} m of both ends of alignment '{alignment}' "
+                         f"(nearest: {d0:.2f} m at the start, {d1:.2f} m at the end).")
+    trace = call("network_trace", {"from": up["handle"], "to": down["handle"], "network": network, "target": target})
+    if not trace.get("connected"):
+        raise ValueError(f"Structures {up['name']} and {down['name']} at the ends of '{alignment}' are not connected by pipes.")
+    by_handle = {s["handle"]: s for s in structures}
+    chain_up = [x for x in trace["parts"] if x["kind"] == "structure"]
+    chain = [x["handle"] for x in reversed(chain_up)]                     # downstream end first
+    trace_pipes = [x["handle"] for x in reversed([x for x in trace["parts"] if x["kind"] == "pipe"])]
+    if len(trace_pipes) != len(chain) - 1:
+        raise ValueError(f"The trace of '{alignment}' is not a simple chain of structures and pipes.")
+    nodes: dict[str, dict[str, Any]] = {}
+    for h in chain:
+        s = by_handle[h]
+        if not all(isinstance(s.get(k), (int, float)) for k in ("rimElevation", "sumpElevation")) or not isinstance(s.get("location"), list):
+            raise ValueError(f"Structure {s['name']} has no readable rim, sump or location.")
+        nodes[h] = {"label": s["name"], "x": s["location"][0], "y": s["location"][1],
+                    "ground": s["rimElevation"], "invert": s["sumpElevation"]}
+    line_pipes = []
+    for i, h in enumerate(trace_pipes):
+        row = pipes.get(h)
+        if row is None:
+            raise ValueError(f"Pipe {h} of the trace is not in network '{network}'.")
+        bore = _bore_m(row.get("innerDiameterOrWidth"))
+        if bore is None:
+            raise ValueError(f"Pipe {row['name']} has no inner diameter.")
+        upstream, downstream = chain[i + 1], chain[i]
+        a, b = (row["start"], row["end"]) if row.get("startStructure") == upstream else (row["end"], row["start"])
+        inv_up, inv_down = a[2] - bore / 2, b[2] - bore / 2
+        plan = math.hypot(a[0] - b[0], a[1] - b[1])
+        line_pipes.append({"label": row["name"], "handle": h, "inv_start": inv_up, "inv_stop": inv_down,
+                           "nominal_mm": round(bore * 1000), "material": material or row.get("partFamily") or "",
+                           "slope_permille": (inv_up - inv_down) / plan * 1000 if plan > 0 else None})
+    return {"line": {"name": line_name, "nodes": chain, "pipes": line_pipes}, "nodes": nodes,
+            "alignment": al, "ends": {"downstream": down["name"], "upstream": up["name"]}}
+
+
+def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
+    """Redraw one line's band table from the drawing as it is now (after edits to the network or the ground),
+    replacing the old table in one transaction."""
+    target = drawing_target(params)
+    request_id = edit_request_id(params)
+    line_name = params.get("line")
+    if not isinstance(line_name, str) or not line_name.strip():
+        raise ValueError("band_table_refresh needs 'line': the line name of the import (e.g. LINE1).")
+    dry_run = params.get("dry_run", False)
+    if not isinstance(dry_run, bool):
+        raise ValueError("'dry_run' must be true or false.")
+    erase_untagged = params.get("erase_untagged", True)
+    if not isinstance(erase_untagged, bool):
+        raise ValueError("'erase_untagged' must be true or false.")
+    network = params.get("network") or DEFAULTS["network"]
+    alignment = params.get("alignment") or line_name
+    view_name = params.get("profile_view") or f"{line_name} - Profile"
+    material = params.get("material")
+    if material is not None and not isinstance(material, str):
+        raise ValueError("'material' must be text (written in the PIPE MATERIAL row; default: each pipe's part family).")
+
+    view = next((v for v in call("list_profile_views", {"target": target})["profileViews"] if v["name"] == view_name), None)
+    if view is None or not isinstance(view.get("extents"), dict):
+        raise ValueError(f"No profile view '{view_name}' with readable extents.")
+    data = band_line_from_drawing(target, line_name, network, alignment, material)
+    # the table's x positions follow the chainage from the line's downstream end (the alignment start)
+    shifted = {**view, "stationStart": view["stationStart"] - data["alignment"]["startStation"]}
+    tag = band_tag(network, line_name, f"refresh {request_id}")
+    draw = band_table(data["line"], data["nodes"], shifted, tag)
+
+    # the old table: by its tag (imports since 0.25), else - a 0.24 import - the band layers inside its frame
+    old = call("get_source_tags", {"source": tag["source"], "source_id": line_name, "limit": 20000, "target": target})
+    handles = [o["handle"] for o in old.get("objects", []) if (o.get("source") or "") == tag["source"]]
+    found_by = "tag" if handles else None
+    if not handles and erase_untagged:
+        left, right = view["extents"]["min"][0], view["extents"]["max"][0]
+        top = view["extents"]["min"][1] - TABLE_GAP
+        bottom = top - len(BAND_ROWS) * ROW_H
+        window = [left - TITLE_W - 0.5, bottom - 0.5, right + 0.5, top + 0.5]
+        for layer in (TEXT_LAYER, GRID_LAYER):
+            rows = call("list_entities", {"layer": layer, "window": window, "limit": 20000, "target": target})
+            handles += [e["handle"] for e in rows.get("entities", [])]
+        found_by = "window" if handles else None
+
+    ops: list[dict[str, Any]] = [
+        {"op": "layer_create", "name": TEXT_LAYER, "color": 3, "if_exists": "skip"},
+        {"op": "layer_create", "name": GRID_LAYER, "color": 4, "if_exists": "skip"},
+    ]
+    ops.extend({"op": "entity_erase", "handles": handles[i:i + 5000]} for i in range(0, len(handles), 5000))
+    ops.extend({"op": "draw_annotations", "items": draw[i:i + 5000]} for i in range(0, len(draw), 5000))
+    batch = {"operations": ops, "target": target, "request_id": request_id, "dry_run": dry_run}
+    _check_batch(batch, "band table refresh")
+    result = call("edit", batch, timeout=EDIT_TIMEOUT)
+    if result.get("state") == "pending":
+        return {"built": False, "pending": True, "target": target, "request_id": request_id,
+                "note": "This refresh is still running in Civil 3D. Call again later with the same request_id."}
+    applied = result.get("applied") is True
+    nodes = data["nodes"]
+    return {
+        "built": applied, "dryRun": dry_run, "target": target, "request_id": request_id, "line": line_name,
+        "profileView": view_name, "network": network, "from": data["ends"]["downstream"], "to": data["ends"]["upstream"],
+        "structures": [nodes[h]["label"] for h in data["line"]["nodes"]],
+        "pipes": [{"name": p["label"], "invertUp": round(p["inv_start"], 3), "invertDown": round(p["inv_stop"], 3),
+                   "diameterMm": p["nominal_mm"],
+                   "slopePermille": None if p["slope_permille"] is None else round(p["slope_permille"], 2),
+                   "material": p["material"]} for p in data["line"]["pipes"]],
+        "erased": len(handles), "oldTableFoundBy": found_by, "drawn": len(draw), "core": result,
+        **({"note": "No old table found (nothing erased): the new one is drawn in its place."} if not handles else {}),
     }

@@ -45,6 +45,7 @@ internal static class PressureRead
                 handle = H(x.id),
                 partFamily = Safe(() => pipe.PartFamilyName),
                 description = Safe(() => pipe.PartDescription),
+                objectDescription = Safe(() => pipe.Description),   // the object's own description (import labels use it)
                 style = Safe(() => pipe.StyleName),
                 layer = pipe.Layer,
                 // Metres (verified live: DN150 reads 0.15).
@@ -74,6 +75,7 @@ internal static class PressureRead
         ["handle"] = H(part.ObjectId),
         ["partFamily"] = Safe(() => part.PartFamilyName),
         ["description"] = Safe(() => part.PartDescription),
+        ["objectDescription"] = Safe(() => part.Description),
         ["partType"] = Safe(() => part.PartType.ToString()),
         ["connections"] = Safe(() => part.ConnectionCount),
         ["location"] = Safe(() => P3(location())),

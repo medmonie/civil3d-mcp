@@ -216,7 +216,7 @@ internal static class GravityOps
 
     /// <summary>An explicit rim or sump level only sticks when Civil 3D's automatic control of it is switched off
     /// (rim follows the reference surface; sump follows a depth below the lowest pipe). Verified live.</summary>
-    private static void SetLevels(CivilDb.Structure st, double? rim, double? sump)
+    internal static void SetLevels(CivilDb.Structure st, double? rim, double? sump)
     {
         if (rim is double r)
         {

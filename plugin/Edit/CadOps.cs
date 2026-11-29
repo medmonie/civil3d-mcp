@@ -250,37 +250,56 @@ internal static class CadOps
     }
 
     /// <summary>Records that may be purged (never layer 0, Defpoints, the current ones, xref-dependent or layouts).</summary>
-    private static IEnumerable<(ObjectId, string)> Candidates(EditContext c, string kind)
+    private static IEnumerable<(ObjectId, string)> Candidates(EditContext c, string kind) => Candidates(c.Db, c.Tr, kind);
+
+    private static IEnumerable<(ObjectId, string)> Candidates(Database db, Transaction tr, string kind)
     {
         IEnumerable<(ObjectId, string)> Table(ObjectId tableId, Func<SymbolTableRecord, bool>? keep = null)
         {
-            var table = (SymbolTable)c.Tr.GetObject(tableId, OpenMode.ForRead);
+            var table = (SymbolTable)tr.GetObject(tableId, OpenMode.ForRead);
             foreach (ObjectId id in table)
             {
                 if (id.IsErased) continue;
-                var r = (SymbolTableRecord)c.Tr.GetObject(id, OpenMode.ForRead);
+                var r = (SymbolTableRecord)tr.GetObject(id, OpenMode.ForRead);
                 if (r.IsDependent || r.IsErased || (keep?.Invoke(r) ?? false)) continue;
                 yield return (id, r.Name);
             }
         }
         IEnumerable<(ObjectId, string)> Dict(ObjectId dictId)
         {
-            var dict = (DBDictionary)c.Tr.GetObject(dictId, OpenMode.ForRead);
+            var dict = (DBDictionary)tr.GetObject(dictId, OpenMode.ForRead);
             foreach (DBDictionaryEntry e in dict) if (!e.Value.IsErased) yield return (e.Value, e.Key);
         }
         return kind switch
         {
-            "blocks" => Table(c.Db.BlockTableId, r => r is BlockTableRecord b && (b.IsLayout || b.IsFromExternalReference || b.IsAnonymous)),
-            "layers" => Table(c.Db.LayerTableId, r => r.Name == "0" || SameName(r.Name, "Defpoints") || r.ObjectId == c.Db.Clayer),
-            "linetypes" => Table(c.Db.LinetypeTableId, r => r.Name is "ByLayer" or "ByBlock" or "Continuous" || r.ObjectId == c.Db.Celtype),
-            "text_styles" => Table(c.Db.TextStyleTableId, r => r.ObjectId == c.Db.Textstyle),
-            "dim_styles" => Table(c.Db.DimStyleTableId, r => r.ObjectId == c.Db.Dimstyle),
-            "regapps" => Table(c.Db.RegAppTableId),
-            "mleader_styles" => Dict(c.Db.MLeaderStyleDictionaryId).Where(x => x.Item1 != c.Db.MLeaderstyle),
-            "table_styles" => Dict(c.Db.TableStyleDictionaryId).Where(x => x.Item1 != c.Db.Tablestyle),
+            "blocks" => Table(db.BlockTableId, r => r is BlockTableRecord b && (b.IsLayout || b.IsFromExternalReference || b.IsAnonymous)),
+            "layers" => Table(db.LayerTableId, r => r.Name == "0" || SameName(r.Name, "Defpoints") || r.ObjectId == db.Clayer),
+            "linetypes" => Table(db.LinetypeTableId, r => r.Name is "ByLayer" or "ByBlock" or "Continuous" || r.ObjectId == db.Celtype),
+            "text_styles" => Table(db.TextStyleTableId, r => r.ObjectId == db.Textstyle),
+            "dim_styles" => Table(db.DimStyleTableId, r => r.ObjectId == db.Dimstyle),
+            "regapps" => Table(db.RegAppTableId),
+            "mleader_styles" => Dict(db.MLeaderStyleDictionaryId).Where(x => x.Item1 != db.MLeaderstyle),
+            "table_styles" => Dict(db.TableStyleDictionaryId).Where(x => x.Item1 != db.Tablestyle),
             _ => Enumerable.Empty<(ObjectId, string)>(),
         };
     }
+
+    /// <summary>Read: what purge would remove now (Database.Purge filter only, nothing is erased), for QA reports.
+    /// One pass: records freed only by purging others are not listed.</summary>
+    public static object ListUnused(JsonElement p) => WithRead<object>((db, tr) =>
+    {
+        var kinds = Has(p, "kinds") ? StrList(p, "kinds", 20).Select(k => k.ToLowerInvariant()).ToList() : PurgeKinds.ToList();
+        var unknown = kinds.Except(PurgeKinds).ToList();
+        if (unknown.Count > 0) throw new ArgumentException($"list_unused: unknown kinds {string.Join(", ", unknown)}. Use: {string.Join(", ", PurgeKinds)}.");
+        var candidates = kinds.SelectMany(k => Candidates(db, tr, k).Select(x => (kind: k, id: x.Item1, name: x.Item2))).ToList();
+        var ids = new ObjectIdCollection(candidates.Select(x => x.id).ToArray());
+        db.Purge(ids);
+        var free = new HashSet<ObjectId>(ids.Cast<ObjectId>());
+        var unused = candidates.Where(x => free.Contains(x.id)).GroupBy(x => x.kind)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.name).Distinct().OrderBy(n => n).ToList());
+        return new { unused, total = unused.Values.Sum(l => l.Count), kinds,
+                     note = "Civil 3D styles (pipe, alignment, label styles ...) are not covered: the API has no usage check for them." };
+    });
 
     // ---------------------------------------------------------------- xrefs
 

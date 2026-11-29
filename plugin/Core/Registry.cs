@@ -64,9 +64,12 @@ internal static class Registry
         Read("tin_vertices", TinOps.TinVertices);
         Read("alignment_stations", AlignmentExtraOps.AlignmentStations);
         Read("alignment_distance", AlignmentExtraOps.AlignmentDistance);
+        Read("alignment_cross_slope", AlignmentExtraOps.AlignmentCrossSlope);
+        Read("profile_view_point", AlignmentExtraOps.ProfileViewPoint);
         Read("list_view_frames", PlanProductionRead.ListViewFrames);
         Read("list_civil_tables", PlanProductionRead.ListCivilTables);
         Read("list_groups", CadExtraOps.ListGroups);
+        Read("list_unused", CadOps.ListUnused);
         Read("list_gravity_parts", GravityRead.ListGravityParts);
         // pressure networks
         Read("list_pressure_networks", PressureRead.ListPressureNetworks);

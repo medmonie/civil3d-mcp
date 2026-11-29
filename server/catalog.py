@@ -84,7 +84,7 @@ READ_GROUPS: dict[str, Group] = {
                                  {"handle": "", "visible_only?": "default true"}),
     },
     "Terrain": {
-        "list_surfaces": ("Surfaces: name, type, style, layer, min/max/mean elevation.", {}),
+        "list_surfaces": ("Surfaces: name, type, style, layer, out-of-date flag, min/max/mean elevation.", {}),
         "get_surface_elevation": ("Elevation of a TIN surface at (x, y).", {"surface_name": "", "x": "easting", "y": "northing"}),
         "get_surface_volume": ("Cut, fill and net volume of a TIN volume surface.", {"surface_name": ""}),
         "list_cogo_points": ("COGO points: number, name, easting, northing, elevation, description.", {"limit?": "default 200"}),
@@ -172,12 +172,25 @@ READ_GROUPS: dict[str, Group] = {
                                "each with the station label (equations applied) and [x, y].",
                                {"alignment": "", "kind?": "geometry (default) | pi | equation | interval | all", "interval?": "m",
                                 "limit?": "default 1000"}),
+        "alignment_cross_slope": ("Superelevation cross slopes of an alignment at stations, per lane / shoulder segment, as Civil 3D "
+                                  "computes them from the alignment's superelevation data.",
+                                  {"alignment": "", "stations": "[station, ...]",
+                                   "segments?": "[left_outside_shoulder | left_outside_lane | left_inside_lane | left_inside_shoulder | "
+                                                "right_inside_shoulder | right_inside_lane | right_outside_lane | right_outside_shoulder] (default all)",
+                                   "smoothing?": "default true"}),
+        "profile_view_point": ("Profile view coordinates both ways: drawing points -> station and elevation, and station / "
+                               "elevation pairs -> drawing points. inside: false outside the view's graph.",
+                               {"profile_view": "", "points?": "[[x, y], ...]", "stations?": "[[station, elevation], ...]"}),
         "alignment_distance": ("Perpendicular distance from stations of one alignment to another, with the station on the other.",
                                {"alignment": "", "other": "", "stations": "[station, ...]"}),
         "list_view_frames": ("Plan Production already in the drawing: view frame groups with each view frame (alignment, station "
                              "range, sheet) and match lines (number, station). Creating them is a Civil 3D command, not in the API.", {}),
         "list_civil_tables": ("Civil 3D's own tables already in the drawing: point, parcel, parcel segment, alignment and legend "
                               "tables (handle, layer, extents).", {}),
+        "list_unused": ("AutoCAD records that purge would remove now (blocks, layers, linetypes, text / dimension / multileader / "
+                        "table styles, regapps), without removing anything. One pass: records freed only by purging others are "
+                        "not listed. Civil 3D styles are not covered (no usage check in the API).",
+                        {"kinds?": "[blocks | layers | linetypes | text_styles | dim_styles | mleader_styles | table_styles | regapps] (default all)"}),
         "list_groups": ("AutoCAD groups: name, description, selectable, member count and handles.", {}),
         "tin_triangles": ("Triangles of a TIN surface whose centroid lies in a window: three [x,y,z] each.",
                           {"surface": "", "window": "[[xmin,ymin],[xmax,ymax]]", "limit?": "default 500"}),
@@ -216,7 +229,8 @@ READ_GROUPS: dict[str, Group] = {
     },
     "Pressure networks": {
         "list_pressure_networks": ("Pressure networks: parts list, reference surface/alignment, part and pipe-run counts, elevations.", {}),
-        "list_pressure_pipes": ("Pressure pipes: part, diameters and wall (metres), lengths, slope, elevations, cover, start/end, handle.", LIMIT_200),
+        "list_pressure_pipes": ("Pressure pipes: part, part and object descriptions, diameters and wall (metres), lengths, slope, "
+                                "elevations, cover, start/end, handle.", LIMIT_200),
         "list_pressure_fittings": ("Pressure fittings: part, type, connections, deflection angle, location, handle.", LIMIT_200),
         "list_pressure_appurtenances": ("Valves, hydrants and other appurtenances: part, type, connections, location, handle.", LIMIT_200),
         "list_pipe_runs": ("Pipe runs of pressure networks with their alignment, profile and part count.", {"network_name?": "only this network"}),
@@ -312,6 +326,31 @@ LOCAL_ACTIONS: Group = {
                            "pipe_label_style, pipe_label_text, label_height_mm, alignment_label_set, profile_view_style, band_table",
                            "profile_view_style?": "overrides the presentation setting", "band_set?": "band set for the profile views: a name, or auto (Standard when it has bands, else an Elevations band set)", "dry_run?": "validate the core network, profiles, and styles transaction",
                            "finish_attempt?": "default 1. Increment only after the preceding finishing transaction is confirmed rolled back."}),
+    "qa_checks": ("QA facts on the drawing: objects on layer 0 (model space), records purge would remove, structures with no "
+                  "pipes, gravity pipes with a free end, out-of-date surfaces and corridors. Counts and handles only.",
+                  {"checks?": "[layer_0 | unused | lonely_structures | open_pipe_ends | out_of_date] (default all)",
+                   "target?": "from get_drawing_info"}),
+    "model_compare": ("Compare a SewerGEMS or WaterGEMS export with the network in the drawing, by the import tags (element ID) "
+                      "and, for untagged parts, by name: levels, sizes, lengths, positions, connectivity / flow direction, "
+                      "material, parts only in the model or only in the drawing. Facts only, beyond the tolerances.",
+                      {"model": "sewergems | watergems", "path?": "the export workbook (WaterGEMS: required)",
+                       "manholes_csv?": "SewerGEMS CSV exports instead of path", "outfalls_csv?": "", "conduits_csv?": "",
+                       "rename_csv?": "SewerGEMS rename table used by the import", "sizes?": "WaterGEMS size overrides used by the import",
+                       "cover?": "WaterGEMS cover used by the import, default 1.0",
+                       "network?": "default 'Sewer' / 'Water'", "source?": "text of the import tag's source, default "
+                       "'SewerGEMS: <file name>' / 'WaterGEMS: <file name>'",
+                       "tolerances?": "{level: 0.005 m, length: 0.05 m, position: 0.05 m, diameter_pct: 5, fitting: 0.3 m (WaterGEMS: "
+                       "how far a pipe end may stop short of its node at a fitting or valve, per end)}",
+                       "target?": "from get_drawing_info"}),
+    "band_table_refresh": ("Redraw one SewerGEMS line's band table (the drawn table under its profile view) from the drawing as it "
+                           "is now: rims, inverts, depths, chainage, slopes and sizes of the pipes along the line's alignment. The old "
+                           "table is found by its tag (imports since 0.25) or, for older imports, by the band layers inside its frame, "
+                           "and is replaced in one transaction. Needs edit permission.",
+                           {"line": "line name, e.g. LINE1", "target": "from get_drawing_info", "request_id": "new edit request UUID",
+                            "network?": "default 'Sewer'", "alignment?": "default: the line name",
+                            "profile_view?": "default '<line> - Profile'", "material?": "text for the PIPE MATERIAL row "
+                            "(default: each pipe's part family)", "erase_untagged?": "default true: erase an untagged old table "
+                            "found inside the table frame", "dry_run?": ""}),
     "pp_sheets_plan": ("Plan and profile sheets from an office sheet template, without drawing: which profiles, lines, plan scale and "
                        "label each sheet gets, and what was found in the template (viewports, list of lines, label, key-plan box, scale bar).",
                        PP_SHEETS_INPUT),
@@ -333,7 +372,7 @@ LOCAL_ACTIONS: Group = {
                           "dry_run?": "validate the network transaction only"}),
 }
 
-IMPORT_ACTIONS = {"sewergems_import", "watergems_import", "pp_sheets_create"}
+IMPORT_ACTIONS = {"sewergems_import", "watergems_import", "pp_sheets_create", "band_table_refresh"}
 
 # --------------------------------------------------------------------------- edit operations (inside action 'edit')
 
@@ -786,7 +825,8 @@ EDIT_GROUPS: dict[str, Group] = {
                          {"handle": "", "properties": "{name: value, ...}"}),
         "surface_tin_edit": ("Edit a TIN surface's triangulation (each change is a surface edit in Civil 3D's definition; the surface "
                              "is rebuilt). Points are matched to the nearest TIN vertex within 'tolerance'; edges are picked by a point "
-                             "on them. Order: add vertices, set elevations, move, add lines, swap, delete lines, delete vertices, raise.",
+                             "on them. Order: add vertices, set elevations, move, add lines, swap, delete lines, delete vertices, raise. All "
+                             "deleted lines (and all deleted vertices) go in one surface operation.",
                              {"surface": "", "add_vertices?": "[[x,y,z], ...]", "set_elevations?": "[[x,y,new z], ...]",
                               "move_vertices?": "[[x,y,new x,new y], ...]", "add_lines?": "[[x1,y1,x2,y2], ...] between vertices",
                               "swap_edges?": "[[x,y] on the edge, ...]", "delete_lines?": "[[x,y] on the edge, ...]",
@@ -875,8 +915,10 @@ EDIT_GROUPS: dict[str, Group] = {
         "pipe_end_adjust": ("Move a pipe end to the centre, inner wall or outer wall of the structure it is connected to.",
                             {"pipe": PART, "end": "start | end", "location?": "center | inner_wall (default) | outer_wall",
                              "offset?": "m", "network?": ""}),
-        "structure_resize": ("Resize structures to the depth of their connected pipes (Civil 3D's own rule). Returns rim / sump before and after.",
-                             {"structure?": PART, "structures?": "[name or handle, ...]", "network?": ""}),
+        "structure_resize": ("Resize structures to the depth of their connected pipes (Civil 3D's own rule), or - with rim and / or "
+                             "sump - resize junction structures to those levels (same part family; the levels are then pinned: automatic rim and sump control off). Returns rim / sump before and after.",
+                             {"structure?": PART, "structures?": "[name or handle, ...]", "rim?": "m (with sump: levels mode)",
+                              "sump?": "m", "network?": ""}),
         "pipe_flow_direction": ("Set how a gravity pipe's flow direction is decided.",
                                 {"pipe?": PART, "pipes?": "[name or handle, ...]",
                                  "method": "start_to_end | end_to_start | by_slope | bidirectional", "network?": ""}),

@@ -21,6 +21,7 @@ internal static class TerrainRead
                 style = Safe(() => s.StyleName),
                 layer = s.Layer,
                 description = s.Description,
+                outOfDate = Safe(() => s.IsOutOfDate),
                 minElevation = g == null ? (double?)null : R3(g.MinimumElevation),
                 maxElevation = g == null ? (double?)null : R3(g.MaximumElevation),
                 meanElevation = g == null ? (double?)null : R3(g.MeanElevation),

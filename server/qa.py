@@ -71,3 +71,89 @@ def check_default_names(target: Any = None) -> dict[str, Any]:
         flagged[label] = [i["name"] for i in items if DEFAULT_NAME_RX.match(i.get("name") or "")]
     return {"target": target, "totals": totals, "defaultNamed": flagged, "totalFlagged": sum(len(v) for v in flagged.values()),
             **({"truncated": truncated} if truncated else {})}
+
+
+# --------------------------------------------------------------------------- drawing health checks (roadmap #19)
+
+QA_CHECKS = ("layer_0", "unused", "lonely_structures", "open_pipe_ends", "out_of_date")
+SAMPLE = 50   # handles listed per finding
+
+
+def _layer_0(target: Any) -> dict[str, Any]:
+    data = call("count_entities", {"layer": "0", "group_by": "type", "target": target})
+    sample = call("list_entities", {"layer": "0", "limit": SAMPLE, "target": target}) if data["total"] else {"entities": []}
+    return {"count": data["total"], "byType": {g["key"]: g["count"] for g in data["groups"]},
+            "sample": [{"handle": e["handle"], "type": e["type"]} for e in sample.get("entities", [])],
+            "scope": "model space"}
+
+
+def _unused(target: Any) -> dict[str, Any]:
+    data = call("list_unused", {"target": target})
+    return {"count": data["total"], "byKind": data["unused"], "note": data.get("note")}
+
+
+def _networks(target: Any) -> list[str]:
+    return [n["name"] for n in call("list_pipe_networks", {"target": target})["pipeNetworks"]]
+
+
+def _lonely_structures(target: Any, networks: list[str]) -> dict[str, Any]:
+    rows = []
+    for net in networks:
+        _check_cancelled()
+        data = call("list_structures", {"network_name": net, "limit": 5000, "target": target})
+        rows += [{"network": net, "name": s["name"], "handle": s["handle"]}
+                 for s in data["structures"] if s.get("connectedPipes") == 0]
+    return {"count": len(rows), "structures": rows[:500], **({"truncated": True} if len(rows) > 500 else {})}
+
+
+def _open_pipe_ends(target: Any, networks: list[str]) -> dict[str, Any]:
+    rows = []
+    for net in networks:
+        _check_cancelled()
+        data = call("list_pipes", {"network_name": net, "limit": 5000, "target": target})
+        for p in data["pipes"]:
+            free = [end for end, key in (("start", "startStructure"), ("end", "endStructure")) if not p.get(key)]
+            if free:
+                rows.append({"network": net, "name": p["name"], "handle": p["handle"], "freeEnds": free})
+    return {"count": len(rows), "pipes": rows[:500], **({"truncated": True} if len(rows) > 500 else {}),
+            "note": "Gravity pipes only. A free end can be intended (e.g. a stub for a future connection)."}
+
+
+def _out_of_date(target: Any) -> dict[str, Any]:
+    surfaces = [{"name": s["name"], "handle": s["handle"]}
+                for s in call("list_surfaces", {"target": target})["surfaces"] if s.get("outOfDate") is True]
+    corridors = [{"name": c["name"], "handle": c["handle"]}
+                 for c in call("list_corridors", {"target": target})["corridors"] if c.get("outOfDate") is True]
+    return {"count": len(surfaces) + len(corridors), "surfaces": surfaces, "corridors": corridors,
+            "note": "Rebuild with surface_rebuild / corridor_rebuild."}
+
+
+def qa_checks(params: dict[str, Any]) -> dict[str, Any]:
+    """Drawing health facts: objects on layer 0, purgeable AutoCAD records, structures without pipes, gravity pipes with
+    a free end, out-of-date surfaces and corridors. Counts and handles only - what to fix is the client's call."""
+    wanted = params.get("checks") or list(QA_CHECKS)
+    if not isinstance(wanted, list) or not all(isinstance(c, str) for c in wanted):
+        raise ValueError(f"'checks' must be a list of: {', '.join(QA_CHECKS)}.")
+    unknown = sorted(set(wanted) - set(QA_CHECKS))
+    if unknown:
+        raise ValueError(f"Unknown check(s) {', '.join(unknown)}. Available: {', '.join(QA_CHECKS)}.")
+    target = params.get("target")
+    if target is None:
+        target = call("get_drawing_info")["target"]
+    networks = _networks(target) if {"lonely_structures", "open_pipe_ends"} & set(wanted) else []
+    results: dict[str, Any] = {}
+    for check in QA_CHECKS:
+        if check not in wanted:
+            continue
+        _check_cancelled()
+        if check == "layer_0":
+            results[check] = _layer_0(target)
+        elif check == "unused":
+            results[check] = _unused(target)
+        elif check == "lonely_structures":
+            results[check] = _lonely_structures(target, networks)
+        elif check == "open_pipe_ends":
+            results[check] = _open_pipe_ends(target, networks)
+        else:
+            results[check] = _out_of_date(target)
+    return {"target": target, "checks": results, "findings": {k: v["count"] for k, v in results.items()}}
