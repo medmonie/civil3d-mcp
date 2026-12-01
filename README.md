@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.25.1 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.26.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -97,9 +97,20 @@ C3D_MCP_SPLIT = "1"
 allow reads without allowing edits (the CSI MCP servers do the same). The ChatGPT desktop app and Codex share this
 configuration.
 
-**Smaller tool description (optional).** The tool description lists every action with its parameters (about 52 KB,
-sent with every message). Set `C3D_MCP_COMPACT = "1"` in the server's `env` (Claude Desktop: `"env": {"C3D_MCP_COMPACT": "1"}`
-in the civil3d entry) to list names only (about 12 %); the client then calls `help` with the names it needs.
+**Tool description size.** The tool description is sent with every message. Since 0.26 it lists each action with
+its required parameters, a count of the optional ones and the start of its summary (about 33 KB, 57 % of the full
+list); the client reads the full entry with `help` (topic=name, several comma-separated) or as the MCP resource
+`civil3d://help/<name>` before first use. Set in the server's `env` (Claude Desktop: `"env": {"C3D_MCP_COMPACT": "1"}`
+in the civil3d entry):
+
+| Setting | Description | Size |
+|---|---|---|
+| (none) | required parameters + start of summary | about 33 KB |
+| `C3D_MCP_COMPACT = "1"` | names only | about 7 KB |
+| `C3D_MCP_FULL = "1"` | every summary and parameter description (as up to 0.25) | about 57 KB |
+
+MCP resources: `civil3d://help` (every name by group), `civil3d://help/{topic}`, `civil3d://drawing` (the open drawing,
+as get_drawing_info).
 
 ### Option B - from this source folder (the development PC)
 
@@ -149,9 +160,14 @@ This setup starts the server with `--read-only`, which exposes `civil3d_read` an
    finally { Remove-Item Env:CONTROL_PLANE_API_KEY, Env:CONTROL_PLANE_TUNNEL_ID -ErrorAction SilentlyContinue }
    ```
 
-   It runs `tunnel-client run --mcp.command "./c3d-mcp-server.exe --read-only" --mcp.stdio-send-initialized-notification
+   It runs `tunnel-client run --mcp.command "./c3d-mcp-server.exe --read-only --remote" --mcp.stdio-send-initialized-notification
    --health.listen-addr 127.0.0.1:0` in the server's folder (the same launch as the CSI MCP servers). Stop it with Ctrl+C.
    To check the tunnel set-up first: `tunnel-client doctor --explain`.
+
+   `--remote` (since 0.26): ChatGPT can read the drawing open in Civil 3D, but it can name files on this PC
+   (`inspect_file`, `list_entities` path, the SewerGEMS / WaterGEMS checks, `model_compare`, a sheet template) only
+   inside the folders of `%LOCALAPPDATA%\C3dMcpBridge\policy.json`, e.g. `{"allowedRoots": ["D:\\Projects"]}`.
+   Without that file it can name none.
 
 3. While the tunnel is running, open **ChatGPT > Plugins > Add custom MCP server**, choose **Tunnel**, and select your
    tunnel. Enable the custom plugin in a chat and ask it to ping Civil 3D. Keep Civil 3D and the tunnel client running
@@ -266,7 +282,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 165 edit operations inside the
+One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 172 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return
@@ -587,6 +603,8 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
 | Owed live tests (crossing pressure labels, split profile views), in the WaterGEMS test copy | `tests\run_v025_debt.bat` | `tests\results\v025_debt.txt` |
 | #18 block attribute round trip with a real title block (`..\Drawing with title block attribute\*.dwg`, read without opening), live in a new drawing | `tests\run_v025_blocks.bat` | `tests\results\v025_blocks.txt` |
 | Compact tool description (C3D_MCP_COMPACT) and multi-topic help, offline | `python tests\compact_test.py` | console |
+| 0.26 tool description levels (standard / compact / full) and MCP resources, offline | `python tests\resources_test.py` | console |
+| 0.26 labels (section / profile / alignment / catchment / segment), #37 sheet index, #47 fit-to-paper PDF, crossing labels, live in a new metric DrawingN | `tests\run_v026.bat` | `tests\results\v026.txt` |
 | 0.23 (file boundary, points_export, permission retry, coordinate system, whole-number checks), live | `tests\run_v023.bat` | `tests\results\v023.txt` |
 | 0.23 file policy, bridge-client deadline / cancellation, SDK guard (offline; part of the smoke test) | `python tests\policy_test.py` | console |
 | 0.22 (bearings, H5 vertical curves, inspect_file budget, block / other-DWG reads, style_copy, band-set import), live | `tests\run_v022.bat` | `tests\results\v022.txt` |

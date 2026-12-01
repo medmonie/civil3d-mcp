@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 namespace C3dMcpBridge;
 
 /// <summary>Civil 3D styles: the collections an edit may take a style name from, and resolving a name to a style.</summary>
@@ -84,7 +85,15 @@ internal static class Styles
         }
         if (styles.Count == 0) throw new InvalidOperationException($"This drawing has no {what}; the template is missing it.");
         try { return styles[StandardStyle]; }
-        catch { return styles[0]; }
+        catch { }
+        // No 'Standard': the first style that shows something ("_No Labels" / "No Display" would draw nothing).
+        for (int i = 0; i < styles.Count; i++)
+        {
+            string? n = null;
+            try { n = (styles[i].GetObject(OpenMode.ForRead) as CivilStyles.StyleBase)?.Name; } catch { }
+            if (n != null && !Regex.IsMatch(n, @"(^|[^a-z])no\s*(labels?|display)\b", RegexOptions.IgnoreCase)) return styles[i];
+        }
+        return styles[0];
     }
 
     /// <summary>The name of a label style component (text, arrow, ...); null when it cannot be read.</summary>

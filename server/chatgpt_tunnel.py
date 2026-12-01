@@ -4,7 +4,8 @@
     server\\.venv\\Scripts\\python server\\server.py --run-chatgpt-tunnel
 
 Needs OpenAI's tunnel-client on PATH and CONTROL_PLANE_TUNNEL_ID / CONTROL_PLANE_API_KEY set in the launching shell.
-The server runs with --read-only: ChatGPT gets civil3d_read only (same launch as the CSI MCP servers).
+The server runs with --read-only --remote: ChatGPT gets civil3d_read only, and can name files on this PC only inside
+the folders of policy.json (none without that file). Same launch as the CSI MCP servers.
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ def run() -> int:
             return 2
         command = "./.venv/Scripts/python.exe server.py"
     # A relative command is resolved in the working directory, so paths with spaces need no quoting.
-    args = [client, "run", "--mcp.command", f"{command} --read-only",
+    args = [client, "run", "--mcp.command", f"{command} --read-only --remote",
             "--mcp.stdio-send-initialized-notification", "--health.listen-addr", "127.0.0.1:0"]
     try:
         return subprocess.run(args, cwd=folder, check=False).returncode

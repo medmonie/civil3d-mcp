@@ -14,6 +14,7 @@ internal static class SheetOps
         ops["layout_from_template"] = LayoutFromTemplate;
         ops["layout_delete"] = LayoutDelete;
         ops["page_setup_set"] = PageSetupSet;
+        ops["sheet_index_table"] = SheetIndexTable;
     }
 
     // ---------------------------------------------------------------- viewports
@@ -425,7 +426,16 @@ internal static class SheetOps
         {
             string s = Text(p.GetProperty("scale")).Trim();
             v.SetUseStandardScale(layout, true);
-            if (SameName(s, "fit")) v.SetStdScaleType(layout, StdScaleType.ScaleToFit);
+            if (SameName(s, "fit"))
+            {
+                // "Fit" scales the plot area to the paper. The 'Layout' area IS the paper, so fitting it changes nothing
+                // when the drawing was laid out on a larger sheet (roadmap #47: an A0 layout on A1 paper stayed 1:1).
+                // Plot the layout's extents (its title block border) instead, unless a window or view was chosen.
+                if (layout.PlotType is not (Autodesk.AutoCAD.DatabaseServices.PlotType.Window or Autodesk.AutoCAD.DatabaseServices.PlotType.View))
+                    v.SetPlotType(layout, Autodesk.AutoCAD.DatabaseServices.PlotType.Extents);
+                v.SetStdScaleType(layout, StdScaleType.ScaleToFit);
+                if (!Has(p, "center")) v.SetPlotCentered(layout, true);
+            }
             else if (s is "1:1" or "1") v.SetStdScaleType(layout, StdScaleType.StdScale1To1);
             else
             {
@@ -439,6 +449,111 @@ internal static class SheetOps
         {
             layout = layout.LayoutName, device = layout.PlotConfigurationName, paper = layout.CanonicalMediaName,
             plotStyle = layout.CurrentStyleSheet, rotation = layout.PlotRotation.ToString(),
+            plotArea = layout.PlotType.ToString(), centered = layout.PlotCentered,
+            scale = layout.UseStandardScale
+                ? (layout.StdScaleType == StdScaleType.ScaleToFit ? "fit" : layout.StdScaleType.ToString())
+                : $"{R3(layout.CustomPrintScale.Numerator)}:{R3(layout.CustomPrintScale.Denominator)}",
         };
+    }
+
+    // ---------------------------------------------------------------- sheet index (roadmap #37)
+
+    private static readonly string[] NumberTags = { "SHEET_NO", "SHEET-NO", "SHEETNO", "SHEET_NUMBER", "DWG_NO", "DWG-NO", "DWGNO", "DRAWING_NO", "DRAWING-NO", "DRG_NO", "NO" };
+    private static readonly string[] TitleTags = { "TITLE", "DRAWING_TITLE", "DWG_TITLE", "SHEET_TITLE", "TITLE1", "TITLE_1" };
+    private static readonly string[] RevTags = { "REV", "REVISION", "REV_NO", "REV-NO", "REVNO" };
+
+    private static string BlockName(Transaction tr, BlockReference br) =>
+        ((BlockTableRecord)tr.GetObject(br.IsDynamicBlock ? br.DynamicBlockTableRecord : br.BlockTableRecord, OpenMode.ForRead)).Name;
+
+    private static Dictionary<string, string> Attributes(Transaction tr, BlockReference br)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ObjectId aid in br.AttributeCollection)
+            if (tr.GetObject(aid, OpenMode.ForRead) is AttributeReference ar && !d.ContainsKey(ar.Tag))
+                d[ar.Tag] = ar.IsMTextAttribute ? ar.MTextAttribute.Text : ar.TextString;
+        return d;
+    }
+
+    /// <summary>
+    /// A table of the layouts: tab order, layout name, and sheet number, title and revision read from the title block's
+    /// attributes on each layout (facts only: a value not found stays blank and is reported).
+    /// </summary>
+    private static object SheetIndexTable(EditContext c, JsonElement p)
+    {
+        const string op = "sheet_index_table";
+        var layouts = Has(p, "layouts") ? StrList(p, "layouts", 500).Select(n => FindLayout(c.Db, c.Tr, n)).ToList() : PaperLayouts(c.Db, c.Tr);
+        if (layouts.Count == 0) throw new ArgumentException($"{op}: the drawing has no paper-space layouts.");
+        string? block = StrParam(p, "title_block");
+
+        // Attributed block references on each layout.
+        var perLayout = new List<(Layout layout, List<(string name, Dictionary<string, string> attrs)> blocks)>();
+        foreach (var l in layouts)
+        {
+            var space = (BlockTableRecord)c.Tr.GetObject(l.BlockTableRecordId, OpenMode.ForRead);
+            var blocks = new List<(string, Dictionary<string, string>)>();
+            foreach (ObjectId id in space)
+                if (id.ObjectClass.DxfName == "INSERT" && c.Tr.GetObject(id, OpenMode.ForRead) is BlockReference br && br.AttributeCollection.Count > 0)
+                    blocks.Add((BlockName(c.Tr, br), Attributes(c.Tr, br)));
+            perLayout.Add((l, blocks));
+        }
+        // Without a name: the attributed block found on the most layouts.
+        block ??= perLayout.SelectMany(x => x.blocks.Select(b => b.name).Distinct(StringComparer.OrdinalIgnoreCase))
+                           .GroupBy(n => n, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+
+        List<string> Tags(string key, string[] dflt) =>
+            Has(p, key) ? (p.GetProperty(key).ValueKind == JsonValueKind.Array ? StrList(p, key, 20) : new List<string> { NeedStr(p, key) }) : dflt.ToList();
+        var numberTags = Tags("number_tag", NumberTags);
+        var titleTags = Tags("title_tag", TitleTags);
+        var revTags = Tags("revision_tag", RevTags);
+        var extra = Has(p, "extra_tags") ? StrList(p, "extra_tags", 20) : new List<string>();
+        bool explicitTitle = Has(p, "title_tag");
+
+        string Pick(Dictionary<string, string> a, List<string> tags, bool joinAll, out string? used)
+        {
+            used = null;
+            if (joinAll)
+            {
+                var parts = tags.Where(a.ContainsKey).Select(t => a[t].Trim()).Where(v => v.Length > 0).ToList();
+                if (parts.Count > 0) used = string.Join("+", tags.Where(a.ContainsKey));
+                return string.Join(" ", parts);
+            }
+            foreach (var t in tags) if (a.TryGetValue(t, out var v)) { used = t; return v.Trim(); }
+            return "";
+        }
+
+        var header = new List<string> { "No.", "Layout", "Sheet no.", "Title", "Rev." };
+        header.AddRange(extra);
+        var rows = new List<List<string>> { header };
+        var report = new List<object>();
+        var tagsUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int i = 0;
+        foreach (var (l, blocks) in perLayout)
+        {
+            i++;
+            var tb = block == null ? default : blocks.FirstOrDefault(b => SameName(b.name, block));
+            var a = tb.attrs ?? new Dictionary<string, string>();
+            string num = Pick(a, numberTags, false, out var nt), title = Pick(a, titleTags, explicitTitle, out var tt), rev = Pick(a, revTags, false, out var rt);
+            foreach (var u in new[] { nt, tt, rt }) if (u != null) tagsUsed.Add(u);
+            var row = new List<string> { i.ToString(), l.LayoutName, num, title, rev };
+            row.AddRange(extra.Select(t => a.TryGetValue(t, out var v) ? v.Trim() : ""));
+            rows.Add(row);
+            var missing = new List<string>();
+            if (tb.attrs == null) missing.Add("title block");
+            else
+            {
+                if (num.Length == 0) missing.Add("sheet no.");
+                if (title.Length == 0) missing.Add("title");
+                if (rev.Length == 0) missing.Add("rev.");
+                missing.AddRange(extra.Where(t => !a.ContainsKey(t)));
+            }
+            report.Add(new { layout = l.LayoutName, sheetNo = num, title, revision = rev, missing = missing.Count > 0 ? missing : null });
+        }
+        if (Has(p, "at"))
+        {
+            var table = DrawOps.MakeTable(c, p, rows, StrParam(p, "title") ?? "SHEET INDEX");
+            return new { titleBlock = block, tagsUsed, sheets = report, table };
+        }
+        return new { titleBlock = block, tagsUsed, sheets = report,
+                     note = "Nothing drawn: give 'at' (and layout for paper space) to draw the table. Tags: number_tag / title_tag / revision_tag." };
     }
 }

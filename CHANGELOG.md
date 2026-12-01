@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.26.0
+
+Phase 2 of `claude/PHASES.md`: sheet quality and token cost. Live on Civil 3D 2027 (laptop build 0 errors, 2024 / 2025 /
+2027 deployed): `run_v026.bat` 40 / 40 (its own fixture: surface, crest / sag profile, gravity and pressure networks
+along and across the alignment, section views, catchment, title-block layouts, A0 layout; the fit PDF was checked by
+eye: the whole A0 border on the A1 page), regression `run_v025.bat` 26 / 26. Offline: smoke test ALL OK (incl. the new
+`resources_test.py`), `gen_docs --check`; type-check 2025 / 2027 clean, 2024 only the known `SwapPartSize` reference
+error.
+
+Fixed during the live run: `crossing_pressure_labels_add` used the general pressure pipe label styles, which Civil 3D
+refuses for crossing labels (it now uses the crossing profile styles and reports why a pipe was not labelled) - this
+closes the 0.25 live-test debt; PI labels use the tangent intersection label styles (Civil 3D refused the point of
+intersection ones) on an alignment opened for write; without a style name an operation no longer picks a "No Labels" /
+"No Display" style when the drawing has no "Standard" one; section part labels count parts shown in the group's views
+but not cut by that sample line as `notCutHere`, not as failures.
+
+**Labels (roadmap C / #74)** - 6 new edit operations, 172 in all
+- `section_labels_add`: in the section views of a sample line group, labels for gravity pipes and structures shown in
+  the views, pressure pipes crossing the sample lines and fittings / appurtenances near them, label groups for one
+  sampled source (major / minor offsets, grade breaks, segments, corridor points), and sample line labels.
+- `section_view_label_add`: an offset-elevation label at an offset and elevation, or a depth label between two points.
+- `profile_labels_add`: profile station (major / minor), horizontal geometry point, grade break, crest and sag curve and
+  line label groups in a profile view.
+- `crossing_pipe_labels_add`: gravity pipes crossing a profile view (CrossingPipeProfileLabel, Civil 3D 2027 only; 2024 /
+  2025 refuse it with a message).
+- `catchment_labels_add`: catchment area labels and flow-segment labels.
+- `segment_labels_add`: parcel segment labels, and general segment labels on lines, arcs, polylines and feature lines.
+- `alignment_labels_add` also adds PI labels (arcs, spiral-curve-spirals, tangent-tangent PIs), design speed, station
+  equation and superelevation critical point label groups.
+
+**Sheets**
+- `sheet_index_table` (#37): layout tab order and name with sheet number, title and revision read from the title block's
+  attributes (tags given or found from common names); drawn as a table with `at`, otherwise read only. Missing values
+  stay blank and are reported per layout.
+- Fit to paper (#47): `page_setup_set scale: "fit"` now plots the layout's extents (the "Layout" plot area is the paper
+  itself, so fitting it changed nothing for an A0 layout on A1) centred, and reports plot area, centring and scale.
+  `plot_pdf` re-applies the layout's plot area, scale, rotation and centring after switching to the PDF device, and
+  warns when `paper` is given for a layout on other paper that is not set to fit.
+
+**Tool description and MCP resources (#80)**
+- New default level: each action shows its required parameters, a count of optional ones and the start of its summary
+  (about 33 KB instead of 57 KB, 57 %); the description tells the client to call `help` (topic=name, several
+  comma-separated) before first use. `C3D_MCP_FULL=1` restores the full description; `C3D_MCP_COMPACT=1` is unchanged.
+  In split mode the edit and import tools point to `civil3d_read` help.
+- MCP resources: `civil3d://help` (every name by group), `civil3d://help/{topic}`, `civil3d://drawing`
+  (get_drawing_info). Read-only mode serves no edit entries.
+
+**Audit, second pass** (`docs/AUDIT_0.26.md`), applied after the first live run and re-tested: laptop build 0 errors,
+`run_v026.bat` 40 / 40, package RESULT=OK. Offline suite ALL OK; type-check 2025 / 2027 clean.
+- Remote clients (`--run-chatgpt-tunnel`): the server now starts with `--remote`. A client that is not on this PC can
+  name files (`inspect_file`, `list_entities` path, the import checks, `model_compare`, `pp_sheets_plan` template) only
+  when `policy.json` sets `allowedRoots`; before, a cloud chat could read any drawing or workbook the Windows user can
+  open. The open drawing stays readable without a policy.
+- A mistyped server option stops the server (exit 2). It used to be ignored, so `--readonly` for `--read-only` started
+  a server that could edit.
+- An edit that arrives while a command or dialog holds the drawing's lock is answered as busy and can be sent again
+  with the same `request_id`; it used to be recorded as the edit's final error.
+
 ## 0.25.1
 
 Fixes from an independent review of 0.25.0 (ChatGPT, two passes, 29 Nov; logs in that workspace's

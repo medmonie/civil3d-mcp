@@ -123,6 +123,19 @@ internal static class DocumentOps
         string? paper = StrParam(p, "paper");
         string? plotStyle = StrParam(p, "plot_style");
         var doc = c.Doc;
+        void WarnScale(IEnumerable<string?> names)
+        {
+            if (paper == null) return;
+            foreach (var n in names)
+            {
+                var l = n == null ? null : FindLayout(c.Db, c.Tr, n);
+                if (l == null || l.ModelType) continue;
+                bool fit = l.UseStandardScale && l.StdScaleType == StdScaleType.ScaleToFit;
+                if (!fit && !l.CanonicalMediaName.Contains(paper, StringComparison.OrdinalIgnoreCase))
+                    c.Warn($"plot_pdf: '{l.LayoutName}' is laid out on {l.CanonicalMediaName} at its own scale; on '{paper}' it is not " +
+                           "scaled. For a smaller sheet run page_setup_set scale: \"fit\" on it first.");
+            }
+        }
         List<string>? layouts = null;
         if (Has(p, "layouts"))
         {
@@ -146,6 +159,7 @@ internal static class DocumentOps
                     throw new ArgumentException($"plot_pdf: {file} already exists (pass overwrite: true to replace it).");
                 files.Add(file);
             }
+            WarnScale(layouts);
             c.AfterCommit.Add(() => { for (int i = 0; i < layouts.Count; i++) Plot(doc, new List<string?> { layouts[i] }, files[i], paper, plotStyle); });
             return new { queued = true, files, layouts, note = $"One PDF per layout with '{PdfPlotter}', after the batch is committed." };
         }
@@ -155,7 +169,7 @@ internal static class DocumentOps
         if (layouts == null)
         {
             string? layout = StrParam(p, "layout");
-            if (layout != null) layout = FindLayout(c.Db, c.Tr, layout).LayoutName;
+            if (layout != null) { layout = FindLayout(c.Db, c.Tr, layout).LayoutName; WarnScale(new[] { layout }); }
             c.AfterCommit.Add(() => Plot(doc, new List<string?> { layout }, target, paper, plotStyle));
             return new
             {
@@ -170,6 +184,7 @@ internal static class DocumentOps
             throw new ArgumentException("plot_pdf: one multi-sheet PDF needs every layout on the same paper and orientation. These differ: " +
                 string.Join("; ", papers.Select(g => $"{g.Key}: {string.Join(", ", g.Select(l => l.LayoutName))}")) +
                 ". Give 'paper' for all of them, set them alike with page_setup_set, or use 'folder' for one PDF per layout.");
+        WarnScale(layouts);
         var sheets = layouts.Cast<string?>().ToList();
         c.AfterCommit.Add(() => Plot(doc, sheets, target, paper, plotStyle));
         return new { queued = true, target, sheets = layouts, note = $"One multi-sheet PDF with '{PdfPlotter}', after the batch is committed; each layout uses its own page setup." };
@@ -216,6 +231,29 @@ internal static class DocumentOps
             validator.SetPlotType(settings, AcDb.PlotType.Extents);
             validator.SetStdScaleType(settings, StdScaleType.ScaleToFit);
             validator.SetPlotCentered(settings, true);
+        }
+        else
+        {
+            // Switching the device can reset the plot area and scale to the device defaults (roadmap #47: a layout set to
+            // "fit" was plotted 1:1). Re-apply the layout's own plot type, scale, centring and rotation after the switch.
+            try
+            {
+                if (layout.PlotType != AcDb.PlotType.Window && layout.PlotType != AcDb.PlotType.View)
+                    validator.SetPlotType(settings, layout.PlotType);
+                validator.SetPlotRotation(settings, layout.PlotRotation);
+                if (layout.UseStandardScale)
+                {
+                    validator.SetUseStandardScale(settings, true);
+                    validator.SetStdScaleType(settings, layout.StdScaleType);
+                }
+                else
+                {
+                    validator.SetUseStandardScale(settings, false);
+                    validator.SetCustomPrintScale(settings, layout.CustomPrintScale);
+                }
+                validator.SetPlotCentered(settings, layout.PlotCentered);
+            }
+            catch (Exception) { /* keep what CopyFrom gave */ }
         }
         // a paper-space layout keeps its own plot area and scale (1:1 as laid out, or what page_setup_set chose)
         if (plotStyle != null) validator.SetCurrentStyleSheet(settings, plotStyle);

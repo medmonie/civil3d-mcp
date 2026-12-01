@@ -40,6 +40,7 @@ internal static class EditEngine
         AlignmentExtraOps.Register(Ops);
         CadExtraOps.Register(Ops);
         LabelPackOps.Register(Ops);
+        SectionLabelOps.Register(Ops);
         CommandOps.Register(Ops);
         PressureOps.Register(Ops);
         StyleOps.Register(Ops);
@@ -61,6 +62,22 @@ internal static class EditEngine
         _running = true;
         try { return RunExclusive(p); }
         finally { _running = false; }
+    }
+
+    /// <summary>
+    /// The document lock of an edit batch. Civil 3D refuses it while the user is inside a command or a dialog of this
+    /// drawing (the bridge's work is pumped there too). Nothing has run at that point, so the caller gets words and a
+    /// request that stays open for a resend, instead of a bare "eLockViolation" recorded as the edit's final result.
+    /// </summary>
+    private static DocumentLock LockForEdit(Document doc)
+    {
+        try { return doc.LockDocument(); }
+        catch (Exception ex)
+        {
+            throw new EditBusyException(
+                "Civil 3D cannot start an edit now: the drawing is locked by a command or a dialog that is open in Civil 3D " +
+                $"({ErrorText(ex)}). Nothing was changed. Finish or cancel it there, then send this edit again with the same request_id.");
+        }
     }
 
     private static object RunExclusive(JsonElement p)
@@ -88,7 +105,7 @@ internal static class EditEngine
         var results = new List<object>();
         EditContext? context = null;
         object? failed = null;
-        using (doc.LockDocument())
+        using (LockForEdit(doc))
         {
             target.RequireActive();
             try

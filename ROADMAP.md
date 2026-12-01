@@ -82,12 +82,12 @@ Effort and priority for each item. **Why** says what it saves or unblocks.
 | # | Feature | Effort | Why / notes |
 |---|---|---|---|
 | 36 | ~~Plan and profile sheets~~ ✅ 0.14 | L | Frames along an alignment, one layout per frame with a rotated plan viewport and the matching profile view, match lines. Replaces #9 with an MCP-native version (Civil 3D's Plan Production is only partly in the API). |
-| 37 | **Sheet index table** | S | Sheet number, title and revision across layouts, drawn as a table. |
+| 37 | ✅ 0.26 **Sheet index table** (`sheet_index_table`) | S | Sheet number, title and revision across layouts, drawn as a table. |
 | 38 | **Fields and data tables** (fields ✅ 0.24) | M | Fields in text done (`draw_field_text`: file name, dates, author, title, layout or any field). Open: coordinate and other tables built from object data (pipe schedules exist since 0.15). |
 | 39 | **Geolocation / coordinate system** ✅ 0.23 | S | Read and set the drawing's coordinate system; convert to / from longitude-latitude. |
 | 40 | ~~**Audit**~~ ✅ 0.24 | S | `command_run audit` / `audit_fix` (#76). |
 | 46 | **Multi-sheet PDF with mixed paper sizes** | M | AutoCAD's plot engine puts only same-size sheets in one PDF; Autodesk points to the Publish API (DSD) for mixed A1 / A0 sets. |
-| 47 | **"Fit to paper" for a layout PDF** | S | `page_setup_set scale: "fit"` on a layout did not change the PDF in the live test (an A0 layout on A1 paper stayed 1:1). Same-size plotting is correct. |
+| 47 | ✅ 0.26 **"Fit to paper" for a layout PDF** | S | `page_setup_set scale: "fit"` on a layout did not change the PDF in the live test (an A0 layout on A1 paper stayed 1:1). Cause: the "Layout" plot area is the paper itself; "fit" now plots the layout extents, and `plot_pdf` re-applies the layout scale after switching to the PDF device. |
 
 ### Civil 3D, added (done in 0.15)
 
@@ -137,27 +137,28 @@ Packages are in the suggested order.
 | 71 | ✅ 0.24 **Allowlisted `property_set`** | S–M | P1 | One operation for single Civil setters not covered elsewhere (pipe flow direction, sump depth, alignment reference station and station index, profile update mode, corridor maximum triangle side, region lock mode ...), limited to an allowlist and reported before / after. Closes many small gaps at once; `object_set` stays for name, style, layer. |
 | 72 | ✅ 0.24 **Import provenance (XData)** | S–M | P1 | Write the SewerGEMS / WaterGEMS element ID and import run on every created object (XData / Xrecord), and read it back. Makes #6 band table refresh and #8 model vs drawing reliable instead of name-matched. |
 | 73 | ✅ 0.24 **Pressure run edit pack** | M | P1 | `PressurePipeRun.Break`, remove a bend at a PI or vertical bend at a PVI, follow / reset the reference profile, vertical offset type. WaterGEMS follow-ups: reducers, crosses, hydrant branches. |
-| 74 | ✅ 0.24 **Labels pack** | M | P2 | Spanning pipe labels (plan and profile), crossing pipe profile labels (pressure all versions; gravity 2027 only), pipe / structure / pressure part section labels, depth and offset-elevation labels in profile and section views, alignment label sets (stations, PI, geometry points, design speed, superelevation, equations), profile, sample-line and section label groups, parcel segment, catchment and flow-segment labels. |
+| 74 | ✅ 0.24 / 0.26 **Labels pack** | M | P2 | Spanning pipe labels (plan and profile), crossing pipe profile labels (pressure all versions; gravity 2027 only), pipe / structure / pressure part section labels, depth and offset-elevation labels in profile and section views, alignment label sets (stations, PI, geometry points, design speed, superelevation, equations), profile, sample-line and section label groups, parcel segment, catchment and flow-segment labels. |
 | 75 | ✅ 0.24 **TIN surface editing** | M | P2 | Add / delete lines, swap edges, add / move / delete vertices, set vertex elevations, raise the surface; simplify, smooth (NNI, kriging), minimise flat areas; masks. Reads: triangles, triangle at a point, vertices inside a polyline. For survey surface clean-up. |
 | 76 | ✅ 0.24 (first step) **Command runner (allowlisted)** | L | P2 | A fixed list of Civil 3D / AutoCAD commands run with an UNDO mark, verified afterwards and audited, with its own receipt (it cannot join the single-transaction rollback). Unblocks LandXML export (#11), data shortcuts (#13), mass haul (#20), grading by command (#24), AUDIT (#40), Publish (#46) and Civil 3D's own network / point / parcel tables. |
 | 77 | ✅ 0.24 (part) **Alignments, profiles and corridors, more** | M | P2 | Alignment: starting chainage (reference point and station), reverse, copy to site, polyline from alignment; stations at intervals / geometry points, distance to alignment, cross slope at a station. Profile: update mode, grade at a station. Profile views: split views, stacked views, station / elevation at a point. Superelevation view. Corridor: baseline transitions, region match, link / shape code lists; QTO pay items and quantity reports. |
 | 78 | ✅ 0.24 **Read existing Plan Production and Civil tables** | S | P2 | View frame groups, view frames, match lines and existing Civil 3D tables of the drawing (create is not in the API). |
 | 79 | ✅ 0.24 (part) **AutoCAD extras** | S each | P2 | Fields in text (#38), groups, wipeouts, splines and ellipses, layer filters, Excel-linked tables (`DataLink`); Publish (#46) needs `Publisher` / DSD. |
-| 80 | ✅ 0.24 (compact mode) **Tool description through MCP resources** | M | P2 | Move parameter signatures from the 43 KB tool description to MCP resources / `help` (about 11,000 tokens per message today); optionally expose drawing state as a resource. |
+| 80 | ✅ 0.24 (compact) / 0.26 (standard level, resources) **Tool description through MCP resources** | M | P2 | Move parameter signatures from the 43 KB tool description to MCP resources / `help` (about 11,000 tokens per message today); optionally expose drawing state as a resource. |
 
 **Done in 0.24 and still open** (live-tested on Civil 3D 2027: `tests\results\v024a.txt` 58 checks,
 `v024b.txt` 41 checks):
 - #70 `parcel_set` is coded but not live-tested (a test drawing has no parcels and the API cannot create them).
-- #74 open: gravity crossing-pipe profile labels (2027 only), pipe / structure / pressure-part section labels, sample
-  line and section label groups, parcel segment, catchment and flow-segment labels. `crossing_pressure_labels_add` is
-  coded but not live-tested (no crossing fixture).
+- #74: the rest came in 0.26 (`section_labels_add`, `section_view_label_add`, `profile_labels_add`,
+  `crossing_pipe_labels_add` 2027 only, `catchment_labels_add`, `segment_labels_add`, more groups in
+  `alignment_labels_add`); `run_v026.bat` builds a crossing fixture: `crossing_pressure_labels_add` now live-tested. 40 / 40 live on 2027.
 - #76 first step: an allowlist of command-line commands without dialogs (audit, purge, regen, zoom). LandXML export,
   data shortcuts and Publish open dialogs and are still open.
 - #77 open: baseline transitions, region match, QTO pay items and reports, superelevation view, stacked profile views.
   Split profile views are `property_set` settings, not live-tested.
 - #79 open: layer filters, Excel-linked tables (`DataLink`), Publish (#46).
-- #80: compact mode (`C3D_MCP_COMPACT=1`, names only, about 12 % of the size) and multi-topic `help`; MCP resources are
-  still open.
+- #80: 0.24 compact mode (`C3D_MCP_COMPACT=1`, names only, about 12 %); 0.26 standard level by default (required
+  parameters + start of summary, 57 % of the full description), `C3D_MCP_FULL=1` for the old one, and MCP resources
+  `civil3d://help`, `civil3d://help/{topic}`, `civil3d://drawing`. Client check (Claude Desktop, Codex split, ChatGPT) pending.
 
 **Version gating.** 38 API types and several members exist in 2027 but not in 2024 (catchment runoff models,
 `CrossingPipeProfileLabel`, pressure-part overrides in profile views, `Alignment.TrackDistanceToAlignment`,

@@ -469,7 +469,15 @@ EDIT_GROUPS: dict[str, Group] = {
         "page_setup_set": ("Page setup of a layout: a named page setup, plot device, paper, plot style, rotation, scale.",
                            {"layout": "", "page_setup?": "named page setup to apply first", "device?": "e.g. 'DWG To PDF.pc3'",
                             "paper?": "words of a paper size, e.g. 'ISO full bleed A1'", "plot_style?": "e.g. monochrome.ctb",
-                            "rotation?": "0 | 90 | 180 | 270", "scale?": "'1:1' | 'fit' | '1:N'", "center?": ""}),
+                            "rotation?": "0 | 90 | 180 | 270",
+                            "scale?": "'1:1' | 'fit' (the layout's extents, e.g. its title block border, scaled to the paper and centred; plot_pdf keeps it) | '1:N'", "center?": ""}),
+        "sheet_index_table": ("Sheet index: for each layout (tab order) the sheet number, title and revision read from the title "
+                              "block's attributes; drawn as a table when 'at' is given. Values not found stay blank and are reported.",
+                              {"at?": "[x,y] top-left of the table (omit to only read)", "layout?": "paper-space layout to draw on (default: model space)",
+                               "layouts?": "[name], default: all in tab order", "title_block?": "block name, default: the attributed block on most layouts",
+                               "number_tag?": "tag or [tags], default SHEET_NO, DWG_NO, DRAWING_NO...", "title_tag?": "tag or [tags] (several are joined)",
+                               "revision_tag?": "default REV, REVISION...", "extra_tags?": "[tag] more columns", "title?": "default 'SHEET INDEX'",
+                               "text_height?": "", "row_height?": "", "column_width?": "", "layer?": ""}),
         "viewport_create": ("Create a viewport on a layout showing a model area at a scale. Give the area as window (fitted unless "
                             "scale is given), as view_center + scale, or as a named view.",
                             {"layout": "", "at": "[x,y] centre on paper (mm)", "width": "on paper", "height": "on paper",
@@ -869,9 +877,48 @@ EDIT_GROUPS: dict[str, Group] = {
         "group_edit": ("Add or remove members of a group, change it, or ungroup (the objects stay).",
                        {"name": "", "add?": "[handle, ...]", "remove?": "[handle, ...]", "description?": "", "selectable?": "",
                         "ungroup?": "true removes the group"}),
-        "alignment_labels_add": ("Add station labels (major, and minor between them) and / or geometry point labels along an alignment.",
+        "alignment_labels_add": ("Add label groups along an alignment: stations (major, and minor between them), geometry points, PIs, "
+                                 "design speeds, station equations, superelevation critical points.",
                                  {"alignment": "", "major_interval?": "m", "minor_interval?": "m, smaller than major",
-                                  "geometry_points?": "true", "major_style?": "", "minor_style?": "", "geometry_style?": ""}),
+                                  "geometry_points?": "true", "pis?": "true (arcs, spiral-curve-spirals, tangent-tangent PIs; tangent intersection label styles)",
+                                  "design_speeds?": "true", "station_equations?": "true", "superelevation?": "true",
+                                  "major_style?": "", "minor_style?": "", "geometry_style?": "", "pi_style?": "",
+                                  "design_speed_style?": "", "station_equation_style?": "", "superelevation_style?": ""}),
+        "profile_labels_add": ("Add profile label groups in a profile view: stations (major / minor), horizontal geometry points, "
+                               "grade breaks, crest and sag curves, lines (grades).",
+                               {"profile_view": "", "profile": "", "major_interval?": "m", "minor_interval?": "m, smaller than major",
+                                "geometry_points?": "true", "grade_breaks?": "true", "curves?": "true", "lines?": "true",
+                                "major_style?": "", "minor_style?": "", "geometry_style?": "", "grade_break_style?": "",
+                                "curve_style?": "", "line_style?": ""}),
+        "crossing_pipe_labels_add": ("Label the gravity pipes shown crossing a profile view (Civil 3D 2027 only; 2024 / 2025 refuse it).",
+                                     {"profile_view": "", "network": "gravity network", "names?": "[pipe name], default: all shown",
+                                      "style?": "pipe crossing profile label style"}),
+        "section_labels_add": ("Labels in the section views of a sample line group: network parts (gravity pipes and structures, or "
+                               "pressure pipes, fittings and appurtenances), label groups for one sampled source (offsets, grade "
+                               "breaks, segments, corridor points), and sample line labels. Parts must be shown in the views "
+                               "(parts_to_section_views) or sampled (sample_sources_set, pressure networks).",
+                               {"alignment": "", "group": "sample line group", "section_views?": "[name or handle], default: all of the group",
+                                "network?": "gravity or pressure network: label its parts", "pipes?": "default true", "structures?": "default true",
+                                "fittings?": "default true", "appurtenances?": "default true", "ratio?": "pressure parts, 0-1, default 0.5",
+                                "near?": "m, fittings / appurtenances this close to the sample line, default 0.5",
+                                "source?": "sampled source name (surface, corridor...): label groups below", "major_offset?": "m",
+                                "minor_offset?": "m, smaller than major", "grade_breaks?": "true", "segments?": "true", "corridor_points?": "true",
+                                "sample_lines?": "true: label the group's sample lines in plan",
+                                "pipe_style?": "", "structure_style?": "", "pressure_pipe_style?": "", "fitting_style?": "",
+                                "appurtenance_style?": "", "major_offset_style?": "", "minor_offset_style?": "", "grade_break_style?": "",
+                                "segment_style?": "", "corridor_point_style?": "", "sample_line_style?": ""}),
+        "section_view_label_add": ("One label in a section view: offset-elevation at a point, or depth between two points.",
+                                   {"section_view": "name or handle (list_section_views)", "type?": "offset_elevation (default) | depth",
+                                    "offset?": "offset_elevation: m from the alignment (negative = left)", "elevation?": "offset_elevation",
+                                    "from?": "depth: " + XY, "to?": "depth: " + XY, "style?": "offset elevation label style",
+                                    "marker_style?": ""}),
+        "catchment_labels_add": ("Area labels on catchments and / or labels on each segment of their flow paths.",
+                                 {"names?": "[catchment name], default: all", "group?": "only this catchment group", "area?": "default true",
+                                  "flow_segments?": "default false", "area_style?": "", "flow_style?": ""}),
+        "segment_labels_add": ("Segment labels: parcel segments (parcel line / curve styles) or lines, arcs, polylines and feature lines "
+                               "(general line / curve styles). One label per object at 'ratio'.",
+                               {"handles?": "[handle, ...]", "all_parcel_segments?": "true", "ratio?": "0-1, default 0.5",
+                                "line_style?": "", "curve_style?": ""}),
         "profile_grade_labels_add": ("Label the tangents (grades) of a profile in a profile view.",
                                      {"profile_view": "", "profile": "", "style?": "profile line label style"}),
         "spanning_pipe_label_add": ("One label spanning several gravity pipes of a run (e.g. total length and grade), in plan or in a profile view.",
@@ -996,11 +1043,24 @@ EDIT_PARAMS = {"operations": "list of edit operations", "target": "drawing targe
                "request_id": "unique edit UUID", "dry_run?": "bool"}
 
 
-def compact() -> bool:
-    """C3D_MCP_COMPACT=1: names and parameters only in the tool description (about a third of the size); the client
-    reads summaries and parameter descriptions with help(topic) when it needs them (roadmap #80)."""
+def detail() -> str:
+    """How much the tool description carries (roadmap #80):
+    'standard' (default): each entry's parameter names and the first clause of its summary; parameter descriptions and
+                  full summaries come from help(topic) or the MCP resources civil3d://help/{topic} (about half the size);
+    'compact'   (C3D_MCP_COMPACT=1): names only, about an eighth;
+    'full'      (C3D_MCP_FULL=1): every summary and parameter description, as up to 0.25."""
     import os
-    return os.environ.get("C3D_MCP_COMPACT", "").strip().lower() in ("1", "true", "yes")
+    def on(name: str) -> bool:
+        return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+    if on("C3D_MCP_COMPACT"):
+        return "compact"
+    if on("C3D_MCP_FULL"):
+        return "full"
+    return "standard"
+
+
+def compact() -> bool:
+    return detail() == "compact"
 
 
 def _first_clause(summary: str, limit: int = 70) -> str:
@@ -1008,19 +1068,45 @@ def _first_clause(summary: str, limit: int = 70) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+def _first_sentence(summary: str, limit: int = 90) -> str:
+    text = summary.split(". ")[0].rstrip(".")
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _short_params(params: dict) -> list[str]:
+    """Standard mode: the required parameters, then a count of the optional ones (help(topic) lists them)."""
+    required = [p for p in params if not p.endswith("?")]
+    optional = len(params) - len(required)
+    return required + ([f"+{optional} optional"] if optional else [])
+
+
 def _signatures(groups: dict[str, Group]) -> list[str]:
-    """One heading per group, one line per entry: '- name(param, param?): summary' (compact: a short clause)."""
+    """One heading per group, one line per entry: '- name(param, param?): summary' (standard: the first clause)."""
     out: list[str] = []
-    short = compact()
+    level = detail()
     for title, group in groups.items():
         out.append(f"[{title}]")
-        if short:
+        if level == "compact":
             # One line per group: the names only. help(topic) gives the summary and parameters.
             out.append(", ".join(group))
             continue
         for name, (summary, params) in group.items():
-            out.append(f"- {name}({', '.join(params)}): {summary}" if params else f"- {name}: {summary}")
+            text = summary if level == "full" else _first_sentence(summary)
+            names = list(params) if level == "full" else _short_params(params)
+            out.append(f"- {name}({', '.join(names)}): {text}" if names else f"- {name}: {text}")
     return out
+
+
+def _help_hint() -> str:
+    level = detail()
+    if level == "compact":
+        return (" Only names are listed here (compact mode): call help with topic=<action or operation name> (several: "
+                "comma-separated) for its summary and parameters before using it.")
+    if level == "standard":
+        return (" Here each entry shows its required parameters, how many optional ones it has, and the start of its summary: "
+                "before using an action or operation for the first time, call help with topic=<name> (several: comma-separated) "
+                "for the full summary and every parameter (also readable as the MCP resource civil3d://help/<name>).")
+    return ""
 
 
 def tool_description(mode: str = "all") -> str:
@@ -1030,20 +1116,24 @@ def tool_description(mode: str = "all") -> str:
         out.append("Import a Bentley SewerGEMS / WaterGEMS model, or make plan and profile sheets, in the drawing open in "
                    "Civil 3D (it draws, so it needs edit permission). Call with action=<name> and params={...}; run the matching "
                    "*_check / pp_sheets_plan action of the read tool first, and pass target and request_id from get_drawing_info.")
+        if detail() != "full":
+            out.append("Entries show required parameters and a count of optional ones: civil3d_read help with topic=<name> gives every parameter.")
         out += _signatures({"Imports": {k: v for k, v in LOCAL_ACTIONS.items() if k in IMPORT_ACTIONS}})
         return "\n".join(out)
     if mode in ("all", "read"):
         out.append("Work with the drawing open in Autodesk Civil 3D on this computer. Call with action=<name> and params={...}. "
                    "Reading never changes the drawing (show_objects changes only the view and selection). Parameters ending in ? are optional. action='help' returns every "
-                   "parameter description." + (" Only names are listed here (compact mode): call help with topic=<action or "
-                                               "operation name> for its summary and parameters before using it." if compact() else ""))
+                   "parameter description." + _help_hint())
         out.append("\nREAD ACTIONS")
         out += _signatures(READ_GROUPS)
         local = LOCAL_ACTIONS if mode == "all" else {k: v for k, v in LOCAL_ACTIONS.items() if k not in IMPORT_ACTIONS}
         out += _signatures({"QA / help": local})
     if mode in ("all", "edit"):
         out.append("\nEDIT ACTION\n- edit(operations, target, request_id, dry_run?): " + EDIT_ACTION)
-        out.append("\nEDIT OPERATIONS (each is {op: name, ...})")
+        out.append("\nEDIT OPERATIONS (each is {op: name, ...})" + (
+            "" if detail() == "full" or mode == "all" else
+            " - required parameters, a count of optional ones and the start of each summary: civil3d_read help with "
+            "topic=<op name> (several: comma-separated) gives the full entry; call it before using an operation for the first time."))
         out += _signatures(EDIT_GROUPS)
         out.append("\nCoordinates are drawing units (easting, northing, elevation). Objects are addressed by name, parts and "
                    "plain entities by the 'handle' the read actions return. Before a large edit, read the relevant lists, "

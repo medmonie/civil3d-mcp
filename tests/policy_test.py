@@ -217,9 +217,46 @@ def sdk_guard() -> None:
     print("SDK guard ok: 1.18 refused, 1.19 accepted, requirements.txt agrees")
 
 
+def remote_guard() -> None:
+    """--remote (the ChatGPT tunnel): files can be named only when policy.json sets allowedRoots; flags fail closed."""
+    import subprocess
+    import server
+    with tempfile.TemporaryDirectory() as tmp:
+        policy = Path(tmp, "policy.json")
+        os.environ["C3D_POLICY_FILE"] = str(policy)
+        os.environ["C3D_BRIDGE_FILE"] = str(Path(tmp, "no-bridge.json"))
+        server._remote = True
+        try:
+            for action, params in (("inspect_file", {"path": "C:\\Users\\x\\secret.dwg"}),
+                                   ("list_entities", {"path": "D:\\other\\job.dwg", "limit": 5}),
+                                   ("sewergems_check", {"manholes_csv": "C:\\x\\m.csv"}),
+                                   ("pp_sheets_plan", {"template": "C:\\x\\t.dwt"}),
+                                   ("edit", {"operations": [{"op": "xref_attach", "path": "C:\\x\\a.dwg"}]})):
+                refused(lambda: server._dispatch(action, params, True, True), "remote client", "policy.json")
+            # no file named: the request goes on to the bridge (which is not running here)
+            refused(lambda: server._dispatch("list_layers", {"limit": 5}, True, False), "not reachable")
+            refused(lambda: server._dispatch("list_catchments", {"flow_path": True}, True, False), "not reachable")
+            # with allowed roots the guard steps aside; the policy itself then decides
+            policy.write_text(json.dumps({"allowedRoots": [tmp]}), encoding="utf-8")
+            outside = str(Path(tmp).resolve().parent / "outside-the-roots.csv")
+            refused(lambda: server._dispatch("sewergems_check", {"manholes_csv": outside}, True, False), "outside the folders")
+            server._remote = False
+            policy.unlink()
+            refused(lambda: server._dispatch("inspect_file", {"path": "C:\\x\\a.dwg"}, True, False), "not reachable")
+        finally:
+            server._remote = False
+    script = str(Path(__file__).resolve().parent.parent / "server" / "server.py")
+    done = subprocess.run([sys.executable, script, "--readonly"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    assert done.returncode == 2 and "Unknown option" in done.stderr and done.stdout == "", (done.returncode, done.stderr[:200])
+    tunnel = (Path(__file__).resolve().parent.parent / "server" / "chatgpt_tunnel.py").read_text(encoding="utf-8")
+    assert "--read-only --remote" in tunnel, "the tunnel must start the server in remote mode"
+    print("remote mode ok: file parameters refused without allowedRoots, a mistyped option stops the server")
+
+
 if __name__ == "__main__":
     file_policy()
     deadline_and_cancellation()
     regex_bounds()
     sdk_guard()
+    remote_guard()
     print("\nALL OK")
