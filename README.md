@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.26.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.27.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -282,7 +282,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 172 edit operations inside the
+One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 195 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return
@@ -312,17 +312,18 @@ by the AI client with your criteria, on top of this data.
 
 | Group | What the client can edit |
 |---|---|
-| Layers and existing objects | Create and change layers; set layer, colour, linetype; move, copy, rotate, scale, erase; change text; rename / describe / restyle Civil 3D objects |
-| Drawing (AutoCAD) | Lines, polylines (2D and 3D), points, circles, arcs, text, multiline text, hatches, dimensions (aligned, horizontal, vertical), multileaders, tables |
+| Layers and existing objects | Create and change layers; set layer, colour, linetype, lineweight, linetype scale, transparency, plot style; move, copy, rotate, scale, erase; change text (content, height, rotation, position, justification, style, width factor, MTEXT mask and wrap); change Civil 3D labels (rotation, location, flip, pin, style, text overrides, reset); rename / describe / restyle Civil 3D objects |
+| Drawing (AutoCAD) | Lines, polylines (2D and 3D), points, circles, arcs, text, multiline text, hatches, dimensions (linear, rotated, radial, diametric, angular, arc length, ordinate), multileaders, tables, construction lines and rays, multilines, 2D solids |
+| Editing geometry (0.27) | Offset, explode, join, mirror (text kept readable), break, extend, polyline vertices (insert, remove, move, bulge, width), rectangular / polar / path arrays; draw order; hatch pattern, scale and angle; table cells, rows and columns |
 | Blocks | Insert blocks with attribute values (in model space or on a layout), define a block from entities, change attribute values, bring blocks in from another drawing, title blocks, dynamic block properties |
-| Drawing file and sheets | Layouts (create, delete, copy from a template with its title block and viewports), page setups, viewports (at a scale, from a window or a named view, twisted, locked, layers frozen per viewport), named views, save / save as / save a copy / export DXF, PDF of one layout, a multi-sheet PDF, or one PDF per layout |
-| External references | Attach, reload, detach and bind xrefs; PDF and image underlays |
+| Drawing file and sheets | Layouts (create, delete, copy from a template with its title block and viewports), page setups, viewports (at a scale, from a window or a named view, twisted, locked, layers frozen per viewport), named views, save / save as / save a copy / export DXF, PDF of one layout, a multi-sheet PDF, or one PDF per layout; one PDF of layouts on different paper sizes (`publish_pdf`, 0.27); layer colour / linetype / lineweight / transparency overrides per viewport |
+| External references | Attach or overlay, reload, detach and bind xrefs; clip an xref or block (XCLIP); PDF and image underlays |
 | AutoCAD styles and set-up | Text, dimension and multileader styles; linetypes; annotation scales; layer states; purge |
 | Terrain | COGO points (add, change, remove); import a point file (survey) into a point group; point groups with queries; description keys; TIN surfaces from points, breaklines (from points or from feature lines), boundaries, rebuild; elevation, slope and slope-arrow banding; waterdrop paths; volume surfaces with cut / fill; feature lines |
-| Alignments | Alignments from PIs with curves or from a polyline; offset alignments; superelevation slopes at critical stations; layout profiles from PVIs; surface profiles; profile views (with network parts); sample lines; section views |
+| Alignments | Alignments from PIs with curves or from a polyline; edit an existing alignment's geometry by PI (move, curve radius / spirals, insert, delete, replace - `alignment_geometry_edit`, 0.27); offset alignments; superelevation slopes at critical stations; layout profiles from PVIs; surface profiles; profile views (with network parts); sample lines; section views |
 | Corridors | Assemblies from stock subassemblies; corridors (alignment + profile + assembly); corridor surfaces; rebuild |
 | Gravity networks | Create a network; add structures and pipes (connected automatically); change a pipe or a structure (rim, sump); labels; pipe and structure schedules as tables; hydraulic / energy grade lines and flow; add a catalogue family to a parts list; import a SewerGEMS network |
-| Styles and presentation | Create label styles (text, flow arrow); restyle and label a whole network; replace alignment labels; profile view style and ranges; profile view bands; band titles and sizes |
+| Styles and presentation | Create label styles (text, flow arrow) and edit existing ones component by component; any value of a style by path (`style_set`: profile / section view graph, axes, ticks, titles, grid; surface contour intervals; point markers; label style properties); display and hatch components per view (`style_display_set`); copy styles from / to another drawing or template (`style_transfer`); restyle and label a whole network; replace alignment labels; profile view style and ranges; profile view bands; band titles and sizes |
 | Pressure networks | Create, change, erase a network; add pipes (straight or curved), fittings and valves (connected automatically); pipe runs at a depth of cover with automatic bends; move or resize a part; labels |
 
 ---
@@ -605,6 +606,7 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
 | Compact tool description (C3D_MCP_COMPACT) and multi-topic help, offline | `python tests\compact_test.py` | console |
 | 0.26 tool description levels (standard / compact / full) and MCP resources, offline | `python tests\resources_test.py` | console |
 | 0.26 labels (section / profile / alignment / catchment / segment), #37 sheet index, #47 fit-to-paper PDF, crossing labels, live in a new metric DrawingN | `tests\run_v026.bat` | `tests\results\v026.txt` |
+| 0.27 AutoCAD and style packages (text / label / alignment geometry edits, style_set / style_display_set / label_style_edit / style_transfer, offset / explode / join / mirror / break / extend / polyline / arrays, display, publish_pdf, dimensions, xline / mline / solid, xref clip), live in a new metric DrawingN | `tests\run_v027.bat` | `tests\results\v027.txt` |
 | 0.23 (file boundary, points_export, permission retry, coordinate system, whole-number checks), live | `tests\run_v023.bat` | `tests\results\v023.txt` |
 | 0.23 file policy, bridge-client deadline / cancellation, SDK guard (offline; part of the smoke test) | `python tests\policy_test.py` | console |
 | 0.22 (bearings, H5 vertical curves, inspect_file budget, block / other-DWG reads, style_copy, band-set import), live | `tests\run_v022.bat` | `tests\results\v022.txt` |

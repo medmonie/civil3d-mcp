@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.27.0
+
+AutoCAD features and Civil 3D styles (`claude/AUTOCAD_STYLE_GAP_0.26.md`, packages A-F; ROADMAP #81 - #86, closes #46).
+23 new edit operations, 195 in all; `entity_set`, `text_set`, `draw_dimension`, `xref_attach` and `get_style` extended.
+Type-check 2025 / 2027 clean, 2024 only the known `SwapPartSize` reference error. Offline tests ALL OK. Live on Civil
+3D 2027 (laptop build 0 errors, 2024 / 2025 / 2027 deployed): `run_v027.bat` 130 / 130 (first run 115 / 121), regression
+`run_v026.bat` 40 / 40. The publish PDF was checked by eye: an A1 and an A3 page, each border complete.
+
+Fixed during the live run:
+- `label_set`: a property the label type does not support (a station-offset label cannot be flipped) is skipped with a
+  warning instead of rolling back the batch. Pinning puts a label back on its anchor and a pinned label cannot be
+  moved (probed live), so `location` with `pinned: true` is refused, a pinned label asks for `pinned: false`, and
+  `pinned: false` is applied before the move.
+- `object_set` style on a surface: surfaces take their style by ID (setting the name threw "need to override property
+  StyleName"; this was there before 0.27).
+- `layer_viewport_set`: each override flag is switched on before its value (the flag copied the layer's own colour and
+  lineweight over the new ones).
+- `xref_clip`: an inverted clip is refused. AutoCAD keeps it in an extra round-trip record the API does not write, so
+  `inverted` was silently ignored; use XCLIP > Invert clip in Civil 3D.
+
+**A - text, labels, alignment geometry**
+- `text_set` (rewritten): rotation, position, justification, text style, width factor and oblique angle for TEXT and
+  block attributes; wrap width, line spacing and background mask for MTEXT; several objects at once (`handles`).
+- `label_set`: existing Civil 3D labels - rotation, location, flip, reverse, pin, leader, style, layer, text overrides
+  per style component, clear overrides, reset (all / location / properties).
+- `alignment_geometry_edit`: edit an alignment by PI (move a PI, set or remove the curve at a PI with radius and
+  spirals, insert or delete a PI, or replace every PI). The alignment object, its profiles, views and labels are kept,
+  and so is its starting station. Tangent - curve - tangent layouts; offset and curb-return alignments are refused; a
+  curve that does not fit rolls the batch back.
+
+**B - style editor**
+- `style_set`: any settable value of a style by path, e.g. `graph_style.vertical_exaggeration`,
+  `bottom_axis.major_tick_style.interval`, `left_axis.title_style.text`, `contour_style.major_contour_interval`,
+  `marker_type`; label style properties. `get_style` now lists every path with its current value (`settable`, with
+  `filter`) and the display components (`display`).
+- `style_display_set`: display (visible, colour, layer, linetype, lineweight, linetype scale, plot style), hatch
+  (pattern, angle, scale, spacing, type), marker and label components of a style per view (plan, model, profile,
+  section); `component: "all"`. A layer named there is created when missing.
+- `label_style_edit`: change components of an existing label style (text, height, colour, attachment, offsets, angle,
+  visibility, border, rename, remove) and add text components, without rebuilding it.
+- `style_transfer`: import styles from another drawing or template, or export styles into one (written after the
+  commit); conflicts ignore / rename / override.
+- `list_styles` / style kinds: `section_view`, `marker`, `code_set`.
+
+**C - geometry editing**: `entity_offset` (side point, both sides, repeated), `entity_explode`, `entity_join` (mixed lines
+and arcs become one polyline), `entity_mirror` (text kept readable unless `mirror_text`), `curve_break` (at points, or
+cut out a gap), `curve_extend` (to a point or a boundary), `polyline_edit` (insert, remove, move, bulge, widths, close,
+elevation), `entity_array` (rectangular, polar, along a path).
+
+**D - properties and display**: `entity_set` lineweight, linetype scale, transparency, plot style (and colour / linetype
+ByLayer / ByBlock); `draw_order`; `layer_viewport_set` (per-viewport layer overrides); `hatch_set`; `table_set` (cells,
+rows, columns, widths, heights).
+
+**E - publish**: `publish_pdf` - layouts of different paper sizes in one PDF through AutoCAD's Publish (DSD +
+`Publisher.PublishExecute`), closing roadmap #46. The drawing must have been saved once.
+
+**F - drafting**: `draw_dimension` adds rotated, radial, diametric, angular (3-point and two lines), arc length and
+ordinate (radial / diametric / arc length from a circle or arc handle); `draw_xline` (xline or ray), `draw_mline`,
+`draw_solid`; `xref_attach` overlay, rotation and scale; `xref_clip` (rectangle or polygon, remove; an inverted clip is not in the API and is refused).
+
+The standard tool description grows from 32.6 KB to 35.6 KB.
+
 ## 0.26.0
 
 Phase 2 of `claude/PHASES.md`: sheet quality and token cost. Live on Civil 3D 2027 (laptop build 0 errors, 2024 / 2025 /

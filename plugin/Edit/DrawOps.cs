@@ -130,24 +130,116 @@ internal static class DrawOps
         return new { handle = H(id) };
     }
 
+    /// <summary>
+    /// Linear (aligned, horizontal, vertical, rotated), radial, diametric, angular (3-point or between two lines), arc
+    /// length and ordinate dimensions. Radial, diametric and arc length can take an existing circle or arc by handle.
+    /// </summary>
     private static object DrawDimension(EditContext c, JsonElement p)
     {
-        var a = NeedPt(p, "from", "draw_dimension");
-        var b = NeedPt(p, "to", "draw_dimension");
-        if (a.DistanceTo(b) < 1e-9) throw new ArgumentException("draw_dimension: 'from' and 'to' are the same point.");
-        var lineAt = NeedPt(p, "line_at", "draw_dimension");
         string text = StrParam(p, "text") ?? "";
-        string type = Choice(p, "type", "aligned", "aligned", "horizontal", "vertical");
+        string type = Choice(p, "type", "aligned", "aligned", "horizontal", "vertical", "rotated", "radial", "diametric",
+                             "angular", "angular_lines", "arc_length", "ordinate");
         var dimStyle = StrParam(p, "style") is string ds ? c.Symbol(c.Db.DimStyleTableId, ds, "Dimension style") : c.Db.Dimstyle;
-        var (dim, measured) = type switch
+        string op = "draw_dimension";
+
+        // circle / arc given by handle: centre and radius from it
+        (Point3d center, double radius, Arc? arc)? CircleOf()
         {
-            "horizontal" => ((Dimension)new RotatedDimension(0, a, b, lineAt, text, dimStyle), Math.Abs(b.X - a.X)),
-            "vertical" => (new RotatedDimension(Math.PI / 2, a, b, lineAt, text, dimStyle), Math.Abs(b.Y - a.Y)),
-            _ => (new AlignedDimension(a, b, lineAt, text, dimStyle), a.DistanceTo(b)),
-        };
+            if (StrParam(p, "handle") is not string h) return null;
+            return c.Tr.GetObject(IdFromHandle(c.Db, h), OpenMode.ForRead) switch
+            {
+                Circle ci => (ci.Center, ci.Radius, null),
+                Arc ar => (ar.Center, ar.Radius, ar),
+                var o => throw new ArgumentException($"{op}: {h} ({DxfOrName(o.ObjectId)}) is not a circle or arc."),
+            };
+        }
+        Point3d OnCircle(Point3d center, double r)
+        {
+            double ang = Rad(DblParam(p, "angle_deg") ?? 45);
+            return OptPt(p, "chord_point", op) is Point3d q
+                ? center + (q - center).GetNormal() * r
+                : new Point3d(center.X + r * Math.Cos(ang), center.Y + r * Math.Sin(ang), center.Z);
+        }
+
+        Dimension dim;
+        double measured;
+        switch (type)
+        {
+            case "radial":
+            {
+                var circle = CircleOf();
+                var center = circle?.center ?? NeedPt(p, "center", op);
+                double r = circle?.radius ?? (OptPt(p, "chord_point", op) is Point3d q ? q.DistanceTo(center) : throw new ArgumentException($"{op}: radial needs 'handle' (circle/arc) or center + chord_point."));
+                var chord = OnCircle(center, r);
+                dim = new RadialDimension(center, chord, DblParam(p, "leader_length") ?? 0, text, dimStyle);
+                measured = r;
+                break;
+            }
+            case "diametric":
+            {
+                var circle = CircleOf();
+                Point3d a, b;
+                if (circle is { } ci) { a = OnCircle(ci.center, ci.radius); b = ci.center + (ci.center - a); }
+                else { a = NeedPt(p, "chord_point", op); b = NeedPt(p, "far_chord_point", op); }
+                dim = new DiametricDimension(a, b, DblParam(p, "leader_length") ?? 0, text, dimStyle);
+                measured = a.DistanceTo(b);
+                break;
+            }
+            case "angular":
+            {
+                var center = NeedPt(p, "center", op);
+                var a = NeedPt(p, "from", op); var b = NeedPt(p, "to", op);
+                var arcAt = NeedPt(p, "arc_at", op);
+                dim = new Point3AngularDimension(center, a, b, arcAt, text, dimStyle);
+                measured = Deg((a - center).GetAngleTo(b - center));
+                break;
+            }
+            case "angular_lines":
+            {
+                var l1 = PtList(p, "line1", $"{op} line1", 2, 2); var l2 = PtList(p, "line2", $"{op} line2", 2, 2);
+                dim = new LineAngularDimension2(l1[0], l1[1], l2[0], l2[1], NeedPt(p, "arc_at", op), text, dimStyle);
+                measured = Deg((l1[1] - l1[0]).GetAngleTo(l2[1] - l2[0]));
+                break;
+            }
+            case "arc_length":
+            {
+                var circle = CircleOf();
+                Point3d center, a, b;
+                if (circle is { arc: Arc ar }) { center = ar.Center; a = ar.StartPoint; b = ar.EndPoint; }
+                else { center = NeedPt(p, "center", op); a = NeedPt(p, "from", op); b = NeedPt(p, "to", op); }
+                dim = new ArcDimension(center, a, b, NeedPt(p, "arc_at", op), text, dimStyle);
+                measured = circle is { arc: Arc arc2 } ? arc2.Length : (a - center).Length * (a - center).GetAngleTo(b - center);
+                break;
+            }
+            case "ordinate":
+            {
+                var at = NeedPt(p, "at", op);
+                var leaderEnd = NeedPt(p, "leader_end", op);
+                bool xAxis = Choice(p, "axis", "x", "x", "y") == "x";   // x: the dimension measures X (an easting)
+                dim = new OrdinateDimension(xAxis, at, leaderEnd, text, dimStyle);
+                measured = xAxis ? at.X : at.Y;
+                break;
+            }
+            default:
+            {
+                var a = NeedPt(p, "from", op);
+                var b = NeedPt(p, "to", op);
+                if (a.DistanceTo(b) < 1e-9) throw new ArgumentException($"{op}: 'from' and 'to' are the same point.");
+                var lineAt = NeedPt(p, "line_at", op);
+                double rot = type == "vertical" ? Math.PI / 2 : type == "rotated" ? Rad(NeedDbl(p, "angle_deg")) : 0;
+                if (type == "aligned") { dim = new AlignedDimension(a, b, lineAt, text, dimStyle); measured = a.DistanceTo(b); }
+                else
+                {
+                    dim = new RotatedDimension(rot, a, b, lineAt, text, dimStyle);
+                    var dir = new Vector3d(Math.Cos(rot), Math.Sin(rot), 0);
+                    measured = Math.Abs((b - a).DotProduct(dir));
+                }
+                break;
+            }
+        }
         var id = c.Append(dim, p);
         dim.DimensionStyle = dimStyle;   // SetDatabaseDefaults sets the current style; keep the one asked for
-        return new { handle = H(id), type, measurement = R3(measured) };
+        return new { handle = H(id), type, measurement = R3(measured), unit = type is "angular" or "angular_lines" ? "degrees" : "drawing units" };
     }
 
     private static object DrawLeader(EditContext c, JsonElement p)

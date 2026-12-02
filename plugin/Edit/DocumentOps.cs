@@ -57,10 +57,13 @@ internal static class DocumentOps
         string name = StrParam(p, "name") ?? Path.GetFileNameWithoutExtension(path);
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
         if (bt.Has(name)) throw new ArgumentException($"A block or xref named '{name}' already exists.");
-        var xrefId = c.Db.AttachXref(path, name);
+        bool overlay = BoolParam(p, "overlay") ?? false;
+        var xrefId = overlay ? c.Db.OverlayXref(path, name) : c.Db.AttachXref(path, name);
         if (xrefId.IsNull) throw new InvalidOperationException("Civil 3D could not attach the file.");
         var br = new BlockReference(OptPt(p, "at", "xref_attach") ?? Point3d.Origin, xrefId);
-        return new { xref = name, path, handle = H(c.Append(br, p)) };
+        if (DblParam(p, "rotation_deg") is double rot) br.Rotation = Rad(rot);
+        if (PositiveParam(p, "scale") is double sc) br.ScaleFactors = new Scale3d(sc);
+        return new { xref = name, path, type = overlay ? "overlay" : "attach", handle = H(c.Append(br, p)) };
     }
 
     // ---------------------------------------------------------------- save / export

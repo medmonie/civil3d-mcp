@@ -13,7 +13,6 @@ internal static class ObjectOps
         ops["entity_rotate"] = EntityRotate;
         ops["entity_scale"] = EntityScale;
         ops["entity_erase"] = EntityErase;
-        ops["text_set"] = TextSet;
         ops["object_set"] = ObjectSet;
     }
 
@@ -68,7 +67,7 @@ internal static class ObjectOps
     // ---------------------------------------------------------------- any entity
 
     /// <summary>A linetype by name, loaded from the standard linetype files when the drawing does not have it yet.</summary>
-    private static ObjectId LinetypeId(EditContext c, string name)
+    internal static ObjectId LinetypeId(EditContext c, string name)
     {
         var table = (LinetypeTable)c.Tr.GetObject(c.Db.LinetypeTableId, OpenMode.ForRead);
         if (table.Has(name)) return table[name];
@@ -84,14 +83,31 @@ internal static class ObjectOps
     {
         var ents = c.OpenEntities(p);
         ObjectId? layer = StrParam(p, "layer") is string ? c.Layer(p) : null;
-        var color = Has(p, "color") ? EditContext.Aci(p) : null;
-        ObjectId? linetype = StrParam(p, "linetype") is string lt ? LinetypeId(c, lt) : null;
-        if (layer == null && color == null && linetype == null) throw new ArgumentException("entity_set: give 'layer', 'color' and/or 'linetype'.");
+        Autodesk.AutoCAD.Colors.Color? color = p.TryGetProperty("color", out var cv) && cv.ValueKind != JsonValueKind.Null ? PropValues.Color(cv, "color") : null;
+        ObjectId? linetype = StrParam(p, "linetype") is string lt
+            ? (SameName(lt, "bylayer") ? SymbolUtilityServices.GetLinetypeByLayerId(c.Db) : SameName(lt, "byblock") ? SymbolUtilityServices.GetLinetypeByBlockId(c.Db) : LinetypeId(c, lt))
+            : null;
+        LineWeight? lineweight = p.TryGetProperty("lineweight", out var lw) && lw.ValueKind != JsonValueKind.Null ? PropValues.LineWeight(lw, "lineweight") : null;
+        double? ltscale = PositiveParam(p, "linetype_scale");
+        Autodesk.AutoCAD.Colors.Transparency? transparency = p.TryGetProperty("transparency", out var tv) && tv.ValueKind != JsonValueKind.Null ? PropValues.Transparency(tv, "transparency") : null;
+        string? plotStyle = StrParam(p, "plot_style");
+        if (layer == null && color == null && linetype == null && lineweight == null && ltscale == null && transparency == null && plotStyle == null)
+            throw new ArgumentException("entity_set: give layer, color, linetype, lineweight, linetype_scale, transparency and/or plot_style.");
+        if (plotStyle != null && c.Db.PlotStyleMode)
+            throw new ArgumentException("entity_set: this drawing uses colour-dependent plot styles (CTB); plot_style needs a named-plot-style (STB) drawing.");
         foreach (var e in ents)
         {
             if (layer != null) e.LayerId = layer.Value;
             if (color != null) e.Color = color;
             if (linetype != null) e.LinetypeId = linetype.Value;
+            if (lineweight != null) e.LineWeight = lineweight.Value;
+            if (ltscale != null) e.LinetypeScale = ltscale.Value;
+            if (transparency != null) e.Transparency = transparency.Value;
+            if (plotStyle != null)
+            {
+                try { e.PlotStyleName = plotStyle; }
+                catch (Exception ex) { throw new ArgumentException($"entity_set: plot style '{plotStyle}' cannot be used ({ex.Message})."); }
+            }
         }
         return new { updated = ents.Count };
     }
@@ -153,28 +169,6 @@ internal static class ObjectOps
         return new { scaled = ents.Count };
     }
 
-    private static object TextSet(EditContext c, JsonElement p)
-    {
-        string handle = NeedStr(p, "handle");
-        string? text = StrParam(p, "text");
-        double? height = PositiveParam(p, "height");
-        if (text == null && height == null) throw new ArgumentException("text_set: give text and/or height.");
-        switch (c.OpenByHandle<Entity>(p, "a drawing entity"))
-        {
-            case DBText t:
-                if (text != null) t.TextString = text;
-                if (height != null) t.Height = height.Value;
-                break;
-            case MText mt:
-                if (text != null) mt.Contents = text;
-                if (height != null) mt.TextHeight = height.Value;
-                break;
-            default:
-                throw new ArgumentException($"Object {handle} is not text (TEXT or MTEXT).");
-        }
-        return new { handle, updated = true };
-    }
-
     // ---------------------------------------------------------------- Civil 3D objects: rename / describe / restyle
 
     private static CivilDb.Entity FindCivil(EditContext c, JsonElement p, string kind, string name) => kind switch
@@ -194,7 +188,13 @@ internal static class ObjectOps
         var e = FindCivil(c, p, kind, NeedStr(p, "name"));
         var changed = new List<string>();
         if (StrParam(p, "description") is string d) { e.Description = d; changed.Add("description"); }
-        if (StrParam(p, "style") is string s) { e.StyleName = s; changed.Add("style"); }
+        if (StrParam(p, "style") is string s)
+        {
+            // Surfaces only take their style by ID (setting StyleName throws "need to override property StyleName").
+            if (kind == "surface") e.StyleId = Styles.Id(Styles.Collection(c.Civ, "surface"), s, "surface style");
+            else e.StyleName = s;
+            changed.Add("style");
+        }
         if (StrParam(p, "layer") is string) { e.LayerId = c.Layer(p); changed.Add("layer"); }
         if (StrParam(p, "new_name") is { Length: > 0 } newName) { e.Name = newName; changed.Add("name"); }
         if (changed.Count == 0) throw new ArgumentException("object_set: give new_name, description, style and/or layer.");

@@ -21,20 +21,20 @@ This file has two parts: what the Civil 3D MCP does today (v0.16.0), and what co
 
 ---
 
-## 1. What it does today (v0.25.0)
+## 1. What it does today (v0.27.0)
 
-87 read actions and 165 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
+87 read actions and 195 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
 
 | Area | Read | Create / edit |
 |---|---|---|
-| **Drawing (AutoCAD)** | Drawing info, layers, entity counts, selection, objects by handle, entities by type/layer, blocks, layouts | Layers. Move, copy, rotate, scale and erase objects. Lines, polylines, points, circles, arcs, text, mtext, hatches, dimensions, leaders, tables (in model space or on a layout). Blocks and attributes, blocks from other drawings, dynamic blocks. Save / save as |
-| **Sheets and set-up (AutoCAD)** | Viewports, named views, xrefs, styles, layer states, annotation scales, page setups, block properties | Layouts from templates, page setups, viewports, named views, title blocks, **PDF: one layout, multi-sheet, or one per layout**. Text / dimension / multileader styles, linetypes, annotation scales, layer states, purge. Xrefs (attach, reload, detach, bind), PDF and image underlays |
+| **Drawing (AutoCAD)** | Drawing info, layers, entity counts, selection, objects by handle, entities by type/layer, blocks, layouts | Layers. Move, copy, rotate, scale and erase objects. Lines, polylines, points, circles, arcs, text, mtext, hatches, dimensions (all types), leaders, tables, construction lines, multilines, 2D solids (in model space or on a layout). Edit geometry: offset, explode, join, mirror, break, extend, polyline vertices, arrays; draw order; text, hatch and table edits; lineweight, transparency, plot style. Blocks and attributes, blocks from other drawings, dynamic blocks. Save / save as |
+| **Sheets and set-up (AutoCAD)** | Viewports, named views, xrefs, styles, layer states, annotation scales, page setups, block properties | Layouts from templates, page setups, viewports, named views, title blocks, **PDF: one layout, multi-sheet, one per layout, or mixed paper sizes in one PDF (Publish)**. Layer overrides per viewport. Text / dimension / multileader styles, linetypes, annotation scales, layer states, purge. Xrefs (attach / overlay, clip, reload, detach, bind), PDF and image underlays |
 | **Terrain** | Surfaces (with elevation and volume), COGO points, feature lines, parcels | COGO points. TIN surfaces from points, breaklines and boundaries. Volume surfaces, feature lines, rebuild |
-| **Alignments and profiles** | Alignments, station ↔ point, profiles, profile elevation, profile views, sample lines, section views | Alignments with curves. Profiles from PVIs or from a surface. Profile views (style, ranges, bands), parts shown in views. Sample lines, section views |
+| **Alignments and profiles** | Alignments, station ↔ point, profiles, profile elevation, profile views, sample lines, section views | Alignments with curves; edit an existing alignment's geometry by PI. Profiles from PVIs or from a surface. Profile views (style, ranges, bands), parts shown in views. Sample lines, section views |
 | **Corridors** | Corridors, assemblies | Assemblies, corridors, corridor surfaces, rebuild |
 | **Gravity networks** | Networks, pipes, structures, parts lists | Networks, pipes and structures (named), edit parts, add families to parts lists, labels |
 | **Pressure networks** | Networks, pipes, fittings, appurtenances, pipe runs, part sizes | Networks, parts, pipe runs with cover, edit parts, labels |
-| **Styles and presentation** | Styles of every kind, and what a style contains | Pipe/structure label styles (text and flow arrow), network styles, alignment label sets, profile view setup, band sets on views, band height |
+| **Styles and presentation** | Styles of every kind, and what a style contains | Label styles (create and edit components), any style value by path (`style_set`), display / hatch components per view, styles copied from / to templates, Civil 3D label edits, network styles, alignment label sets, profile view setup, band sets on views, band height |
 | **QA** | Layer naming check, default-name check | — |
 | **SewerGEMS import** | `sewergems_check` validates the export | `sewergems_import`: network with SewerGEMS names and inverts, one alignment + ground profile + profile view per line, plan styling, LISP-style band table |
 
@@ -86,7 +86,7 @@ Effort and priority for each item. **Why** says what it saves or unblocks.
 | 38 | **Fields and data tables** (fields ✅ 0.24) | M | Fields in text done (`draw_field_text`: file name, dates, author, title, layout or any field). Open: coordinate and other tables built from object data (pipe schedules exist since 0.15). |
 | 39 | **Geolocation / coordinate system** ✅ 0.23 | S | Read and set the drawing's coordinate system; convert to / from longitude-latitude. |
 | 40 | ~~**Audit**~~ ✅ 0.24 | S | `command_run audit` / `audit_fix` (#76). |
-| 46 | **Multi-sheet PDF with mixed paper sizes** | M | AutoCAD's plot engine puts only same-size sheets in one PDF; Autodesk points to the Publish API (DSD) for mixed A1 / A0 sets. |
+| 46 | ✅ 0.27 **Multi-sheet PDF with mixed paper sizes** (`publish_pdf`) | M | AutoCAD's plot engine puts only same-size sheets in one PDF; Autodesk points to the Publish API (DSD) for mixed A1 / A0 sets. |
 | 47 | ✅ 0.26 **"Fit to paper" for a layout PDF** | S | `page_setup_set scale: "fit"` on a layout did not change the PDF in the live test (an A0 layout on A1 paper stayed 1:1). Cause: the "Layout" plot area is the paper itself; "fit" now plots the layout extents, and `plot_pdf` re-applies the layout scale after switching to the PDF device. |
 
 ### Civil 3D, added (done in 0.15)
@@ -159,6 +159,19 @@ Packages are in the suggested order.
 - #80: 0.24 compact mode (`C3D_MCP_COMPACT=1`, names only, about 12 %); 0.26 standard level by default (required
   parameters + start of summary, 57 % of the full description), `C3D_MCP_FULL=1` for the old one, and MCP resources
   `civil3d://help`, `civil3d://help/{topic}`, `civil3d://drawing`. Client check (Claude Desktop, Codex split, ChatGPT) pending.
+
+### AutoCAD and style packages (from `claude/AUTOCAD_STYLE_GAP_0.26.md`, 1 Dec 2026) - v0.27
+
+| # | Package | Effort | What it adds |
+|---|---|---|---|
+| 81 | ✅ 0.27 **Text, labels, alignment geometry (A)** | M | `text_set` rotation / position / justification / style / width factor / oblique / MTEXT width, spacing, mask; `label_set` for Civil 3D labels (rotation, location, flip, reverse, pin, leader, style, text overrides, reset); `alignment_geometry_edit` by PI (move, curve radius / spirals, insert, delete, replace) keeping the alignment and its stationing. |
+| 82 | ✅ 0.27 **Generic style editor (B)** | M | `style_set` (any settable value of a style by path, listed by `get_style`: profile / section view graph, axes, ticks, titles, grid; surface contours; point markers; label style properties), `style_display_set` (display and hatch components per view), `label_style_edit`, `style_transfer` (import / export styles with a template). |
+| 83 | ✅ 0.27 **Geometry editing (C)** | M | `entity_offset`, `entity_explode`, `entity_join`, `entity_mirror`, `curve_break`, `curve_extend`, `polyline_edit`, `entity_array`. |
+| 84 | ✅ 0.27 **Properties and display (D)** | S-M | `entity_set` lineweight / linetype scale / transparency / plot style; `draw_order`; `layer_viewport_set`; `hatch_set`; `table_set`. |
+| 85 | ✅ 0.27 **Publish (E)** - closes #46 | M | `publish_pdf`: layouts of different paper sizes in one PDF through AutoCAD's Publish (DSD + `Publisher.PublishExecute`). |
+| 86 | ✅ 0.27 **Drafting extras (F)** | S-M | Radial, diametric, angular, arc length, ordinate and rotated dimensions; `draw_xline`, `draw_mline`, `draw_solid`; xref overlay, rotation and scale; `xref_clip`. |
+
+Still open from the scan: UCS, layer filters, `DataLink`, annotative scales on objects, block redefine / attribute sync, multiline styles (create), drawing ambient settings (precision / units).
 
 **Version gating.** 38 API types and several members exist in 2027 but not in 2024 (catchment runoff models,
 `CrossingPipeProfileLabel`, pressure-part overrides in profile views, `Alignment.TrackDistanceToAlignment`,

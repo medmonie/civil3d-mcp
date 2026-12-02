@@ -46,7 +46,7 @@ internal static class StyleRead
                                         attachment = (object?)null, xOffset = (object?)null, yOffset = (object?)null, visible = (object?)null });
                         }
                     }
-                    return new { kind, name, styleType = style.GetType().Name, components = parts, children = Safe(() => label.ChildrenCount) };
+                    return new { kind, name, styleType = style.GetType().Name, components = parts, children = Safe(() => label.ChildrenCount), settable = Settable(style, p) };
                 case CivilStyles.BandStyle band:
                     return new
                     {
@@ -62,8 +62,34 @@ internal static class StyleRead
                         }).ToList();
                     return new { kind, name, bottom = Items(set.GetBottomBandSetItems()), top = Items(set.GetTopBandSetItems()) };
                 default:
-                    return new { kind, name, styleType = style.GetType().Name };
+                    return new { kind, name, styleType = style.GetType().Name, settable = Settable(style, p), display = Display(style, p) };
             }
         });
+    }
+
+    /// <summary>
+    /// The values style_set accepts on this style, as {path: current value}. 'filter' keeps the paths that contain it.
+    /// Label styles list theirs only with properties: true (they have hundreds).
+    /// </summary>
+    private static object? Settable(DBObject style, JsonElement p)
+    {
+        bool want = BoolParam(p, "properties") ?? style is not CivilStyles.LabelStyle;
+        if (!want) return null;
+        string? filter = StrParam(p, "filter");
+        var rows = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var leaf in PropValues.Leaves(style))
+            if (filter == null || leaf.Path.Contains(filter, StringComparison.OrdinalIgnoreCase)) rows[leaf.Path] = PropValues.Get(leaf);
+        return rows;
+    }
+
+    /// <summary>The display / hatch / marker / label components style_display_set accepts, with their current values.</summary>
+    private static object? Display(DBObject style, JsonElement p)
+    {
+        if (style is not CivilStyles.StyleBase sb || style is CivilStyles.LabelStyle) return null;
+        if (BoolParam(p, "display") == false) return null;
+        string? filter = StrParam(p, "filter");
+        return StyleEditOps.Components(sb)
+            .Where(x => filter == null || (x.component ?? x.part).Contains(filter, StringComparison.OrdinalIgnoreCase) || x.view.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .Select(x => new { x.part, x.view, x.component, values = StyleEditOps.Describe(x.target) }).Take(400).ToList();
     }
 }

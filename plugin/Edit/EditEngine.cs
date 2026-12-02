@@ -39,6 +39,13 @@ internal static class EditEngine
         TinOps.Register(Ops);
         AlignmentExtraOps.Register(Ops);
         CadExtraOps.Register(Ops);
+        TextLabelOps.Register(Ops);
+        StyleEditOps.Register(Ops);
+        AlignmentGeometryOps.Register(Ops);
+        CurveEditOps.Register(Ops);
+        DisplayOps.Register(Ops);
+        PublishOps.Register(Ops);
+        DraftOps.Register(Ops);
         LabelPackOps.Register(Ops);
         SectionLabelOps.Register(Ops);
         CommandOps.Register(Ops);

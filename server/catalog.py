@@ -21,7 +21,7 @@ LIMIT_200 = {"network_name?": "only this network", "limit?": "default 200"}
 STYLE_KINDS = ("alignment | alignment_label_set | point_label | profile | profile_label_set | profile_view | profile_view_band_set | surface | parcel | "
                "corridor | pipe | structure | point | feature_line | sample_line | pressure_pipe_label | pressure_fitting_label | "
                "pressure_appurtenance_label | gravity_parts_list | pipe_label | structure_label | band_profile_data | band_pipe_network | "
-               "band_horizontal_geometry | band_vertical_geometry")
+               "band_horizontal_geometry | band_vertical_geometry | section_view | marker | code_set")
 
 # --------------------------------------------------------------------------- read actions (never change the drawing)
 
@@ -244,8 +244,11 @@ READ_GROUPS: dict[str, Group] = {
         "list_styles": ("Style names of one kind (for the 'style' / 'label_set' parameters of edit operations). Without a style name an "
                         "edit uses 'Standard' when the drawing has it, otherwise the first style listed.", {"kind": STYLE_KINDS}),
         "get_style": ("What one style contains: a label style's text components and their contents (the property-field syntax to "
-                      "copy into label_style_create), a band style's title and height, a profile view band set's bands.",
-                      {"kind": "a list_styles kind", "name": ""}),
+                      "copy into label_style_create), a band style's title and height, a profile view band set's bands. Object and "
+                      "view styles also list 'settable' (every value style_set accepts, as path: current value) and 'display' (the "
+                      "display / hatch / marker components per view that style_display_set accepts).",
+                      {"kind": "a list_styles kind", "name": "", "properties?": "list settable paths (default: yes; label styles: no)",
+                       "display?": "list display components (default true)", "filter?": "only paths / components containing this text"}),
         "describe_api": ("Developer aid: public members of an Autodesk.* .NET type loaded in Civil 3D.",
                          {"type_name": "full type name", "contains?": "member name filter", "limit?": "default 300"}),
         "diagnose_save": ("Why the drawing cannot be saved ('object cannot be saved ... no file was created'). Read only. Checks "
@@ -401,14 +404,33 @@ EDIT_GROUPS: dict[str, Group] = {
     "Layers and existing objects": {
         "layer_create": ("Create a layer.", {"name": "", **LAYER_PROPS, "if_exists?": "'skip' to accept an existing layer"}),
         "layer_set": ("Change a layer.", {"name": "", "new_name?": "", **LAYER_PROPS}),
-        "entity_set": ("Move objects to a layer and/or set their colour or linetype.",
-                       {"handles": "list", "layer?": "", "color?": ACI, "linetype?": "e.g. DASHED, CENTER (loaded from acadiso.lin if needed)"}),
+        "entity_set": ("Set the layer, colour, linetype, lineweight, linetype scale, transparency or plot style of objects.",
+                       {"handles": "list", "layer?": "", "color?": ACI + ", bylayer or byblock",
+                        "linetype?": "e.g. DASHED, CENTER (loaded from acadiso.lin if needed), bylayer, byblock",
+                        "lineweight?": "mm, e.g. 0.35, or bylayer | byblock | default", "linetype_scale?": "",
+                        "transparency?": "percent 0-90, or bylayer | byblock", "plot_style?": "named plot style (STB drawings only)"}),
         "entity_move": ("Displace objects.", {"handles": "list", "dx?": "", "dy?": "", "dz?": ""}),
         "entity_copy": ("Copy plain AutoCAD entities with a displacement; returns the new handles.", {"handles": "list", "dx?": "", "dy?": "", "dz?": ""}),
         "entity_rotate": ("Rotate plain AutoCAD entities about a base point (counter-clockwise).", {"handles": "list", "base": XY, "angle_deg": ""}),
         "entity_scale": ("Scale plain AutoCAD entities about a base point.", {"handles": "list", "base": XY, "factor": ""}),
         "entity_erase": ("Erase objects by handle (any object type, including Civil 3D objects and network parts).", {"handles": "list"}),
-        "text_set": ("Change the content and/or height of a TEXT or MTEXT.", {"handle": "", "text?": "", "height?": ""}),
+        "text_set": ("Change existing TEXT, MTEXT or block attributes: content, height, rotation, position, justification, text style, "
+                     "width factor and oblique angle (TEXT), wrap width, line spacing and background mask (MTEXT).",
+                     {"handle?": "one object", "handles?": "or several", "text?": "", "height?": "", "rotation_deg?": "absolute angle",
+                      "at?": "[x,y] new insertion / justification point", "style?": "text style",
+                      "justify?": "TEXT: BaseLeft, BaseCenter, MiddleCenter, TopRight, ...; MTEXT: TopLeft ... BottomRight",
+                      "width_factor?": "TEXT", "oblique_deg?": "TEXT, -85 to 85", "width?": "MTEXT wrap width, 0 = none",
+                      "line_spacing?": "MTEXT factor 0.25-4", "background_mask?": "MTEXT true/false",
+                      "mask_scale?": "MTEXT border offset factor 1-5", "mask_color?": "ACI, or 'background'"}),
+        "label_set": ("Change existing Civil 3D labels (pipe, structure, station-offset, surface, note, ... labels): rotation, "
+                      "location, flip, reverse, pin, leader, style, layer, per-component text overrides, reset. Labels placed as a "
+                      "group along an alignment or profile are changed through their label set / style instead.",
+                      {"handle?": "one label", "handles?": "or several", "rotation_deg?": "(styles that fix the orientation ignore it)",
+                       "location?": "[x,y] label position (not with pinned: true; a pinned label needs pinned: false to move)", "flipped?": "",
+                       "reversed?": "", "pinned?": "true: back on its anchor, fixed there", "leader_visible?": "",
+                       "style?": "a style of the label's type (list_styles)", "layer?": "",
+                       "texts?": "[{component, text ('' removes the override), justify?: Left|Center|Right}] component names from get_style",
+                       "clear_overrides?": "true", "reset?": "all | location | properties (done first)"}),
         "object_set": ("Rename / describe / restyle / re-layer a Civil 3D object.",
                        {"kind": "alignment | profile | surface | corridor | assembly | pipe_network | pressure_network", "name": "",
                         "alignment?": "required when kind is profile", "new_name?": "", "description?": "", "style?": "", "layer?": ""}),
@@ -428,14 +450,65 @@ EDIT_GROUPS: dict[str, Group] = {
         "draw_hatch": ("Hatch a closed boundary given by its corner points.",
                        {"points": "[[x,y], ...]", "pattern?": "SOLID (default), ANSI31, AR-CONC, ...", "scale?": "",
                         "keep_boundary?": "default true (associative hatch)", **DRAW_ON}),
-        "draw_dimension": ("Draw a dimension between two points.",
-                           {"from": XY, "to": XY, "line_at": "[x,y] a point on the dimension line",
-                            "type?": "aligned (default) | horizontal | vertical", "text?": "override text", "style?": "dimension style", **DRAW_ON}),
+        "draw_dimension": ("Draw a dimension. Linear types take from / to / line_at; radial and diametric a circle or arc "
+                           "(handle) or points; angular a vertex and two points (or two lines); arc_length an arc (handle) or "
+                           "centre + ends; ordinate a feature point and a leader end.",
+                           {"type?": "aligned (default) | horizontal | vertical | rotated | radial | diametric | angular | angular_lines | arc_length | ordinate",
+                            "from?": XY, "to?": XY, "line_at?": "[x,y] a point on the dimension line (linear)",
+                            "angle_deg?": "rotated: dimension line angle; radial/diametric: where on the circle (default 45)",
+                            "handle?": "circle or arc (radial, diametric, arc_length)", "center?": XY, "chord_point?": "[x,y] on the circle",
+                            "far_chord_point?": "diametric without handle", "leader_length?": "",
+                            "arc_at?": "[x,y] where the dimension arc passes (angular, arc_length)",
+                            "line1?": "[[x,y],[x,y]] angular_lines", "line2?": "[[x,y],[x,y]]",
+                            "at?": "[x,y] ordinate feature point", "leader_end?": "[x,y] ordinate text end", "axis?": "ordinate: x (default) | y",
+                            "text?": "override text", "style?": "dimension style", **DRAW_ON}),
         "draw_leader": ("Draw a multileader: an arrow with a text note.",
                         {"arrow_at": XY, "text_at": XY, "text": "", "height?": "default: the multileader style", "style?": "multileader style", **DRAW_ON}),
         "draw_table": ("Draw a table from rows of cell values.",
                        {"at": "[x,y] top-left corner", "rows": "[[cell, ...], ...]", "title?": "merged title row", "text_height?": "default 2.5",
                         "row_height?": "", "column_width?": "", **DRAW_ON}),
+        "draw_xline": ("Draw a construction line (infinite both ways) or a ray (one way).",
+                       {"through": XY, "to?": "[x,y] second point", "angle_deg?": "instead of to", "ray?": "default false", **DRAW_ON}),
+        "draw_mline": ("Draw a multiline (parallel lines of a multiline style, e.g. both kerbs of a road).",
+                       {"points": "[[x,y], ...]", "style?": "multiline style, default the current (STANDARD: two lines 1 unit apart)",
+                        "scale?": "multiplies the style's offsets", "justification?": "top | zero (default) | bottom", "closed?": "", **DRAW_ON}),
+        "draw_solid": ("Draw a 2D filled solid (SOLID) from 3 or 4 corners given in order around the shape.",
+                       {"points": "[[x,y], ...] 3 or 4", **DRAW_ON}),
+    },
+    "Editing geometry (AutoCAD)": {
+        "entity_offset": ("Offset curves (lines, arcs, circles, polylines, splines, ellipses) by a distance, to a side or both.",
+                          {"handles": "list", "distance": "", "side?": "[x,y] a point on the side to offset to",
+                           "direction?": "positive | negative | both (instead of side)", "count?": "repeat outward, default 1", "layer?": "default: the source's"}),
+        "entity_explode": ("Explode objects (polylines, blocks, dimensions, hatches, regions, ...) into their parts.",
+                           {"handles": "list", "keep_original?": "default false"}),
+        "entity_join": ("Join curves to a target curve end to end (lines to lines, arcs to arcs; mixed lines / arcs / polylines become one polyline).",
+                        {"handle": "target curve", "handles": "curves to join to it"}),
+        "entity_mirror": ("Mirror objects about a line; text stays readable unless mirror_text is true.",
+                          {"handles": "list", "from": XY, "to": XY, "keep_original?": "default true (mirrored copies)", "mirror_text?": "default false"}),
+        "curve_break": ("Break a curve at points (it becomes several curves), or cut the piece between two points out.",
+                        {"handle": "", "at?": "[[x,y], ...] break points", "between?": "[[x,y],[x,y]] remove the part between",
+                         "tolerance?": "max distance of a point from the curve, default 0.01"}),
+        "curve_extend": ("Extend a line, arc or open polyline to a point on its extension, or to a boundary object.",
+                         {"handle": "", "to?": XY, "boundary?": "handle of the object to extend to", "end?": "auto (default) | start | end"}),
+        "polyline_edit": ("Edit a polyline's vertices: insert, remove, move, set bulge (arc) or widths; open or close it; set its elevation.",
+                          {"handle": "LWPOLYLINE", "edits?": "[{action: insert {index, at, bulge?} | remove {index} | move {index, to} | "
+                                     "bulge {index, bulge or arc_deg} | width {index?, width or start_width/end_width}}] in order, 0-based indexes",
+                           "closed?": "", "elevation?": ""}),
+        "entity_array": ("Copy objects in a rectangular grid, around a centre, or along a path curve.",
+                         {"handles": "list", "kind": "rectangular | polar | path",
+                          "rows?": "rectangular", "columns?": "", "row_spacing?": "", "column_spacing?": "", "angle_deg?": "rectangular: grid angle; polar: total angle (default 360)",
+                          "center?": "polar", "count?": "polar / path, original included", "rotate_items?": "polar, default true",
+                          "path?": "handle of the path curve", "spacing?": "path, instead of count", "align_items?": "path, default false"}),
+        "draw_order": ("Bring objects to the front or back, or above / below a reference object (hatches, wipeouts, images, text).",
+                       {"handles": "list", "to": "front | back | above | below", "reference?": "handle, for above / below"}),
+        "hatch_set": ("Change existing hatches: pattern, scale, angle, background colour, or make them non-associative.",
+                      {"handles": "list", "pattern?": "e.g. ANSI31, AR-CONC, SOLID", "scale?": "", "angle_deg?": "",
+                       "background_color?": "ACI, or 'none'", "associative?": "false to detach from the boundary"}),
+        "table_set": ("Change an existing AutoCAD table: cell text, height and alignment; insert or delete rows and columns; widths and heights.",
+                      {"handle": "", "cells?": "[{row, column, text?, height?, alignment?: TopLeft ... BottomRight}] 0-based",
+                       "insert_rows?": "[{at, count?, height?}]", "delete_rows?": "[{at, count?}]",
+                       "insert_columns?": "[{at, count?, width?}]", "delete_columns?": "[{at, count?}]",
+                       "column_widths?": "[w0, w1, ...]", "row_height?": "every row", "text_height?": "every cell"}),
     },
     "Blocks": {
         "draw_block": ("Insert a block that is already defined in the drawing (see list_blocks).",
@@ -502,10 +575,24 @@ EDIT_GROUPS: dict[str, Group] = {
                       "layouts?": "list of layout names, or \"all\"", "folder?": "folder for one PDF per layout ('<drawing> - <layout>.pdf')",
                       "paper?": "words of a paper size, e.g. 'A1' or 'ISO full bleed A3'", "plot_style?": "e.g. monochrome.ctb",
                       "overwrite?": "default false"}),
+        "publish_pdf": ("Publish several layouts into ONE PDF even when their paper sizes differ (A0 and A1 together), with AutoCAD's "
+                        "Publish; each page uses its layout's own page setup. Runs after the batch is committed; the drawing must "
+                        "have been saved once.",
+                        {"path": "full path ending in .pdf", "layouts?": "list of layout names, or \"all\" (default)", "overwrite?": "default false"}),
+        "layer_viewport_set": ("Override layer properties in one layout viewport only (the VP columns of the Layer Manager): "
+                               "colour, linetype, lineweight, transparency, plot style; or remove the overrides.",
+                               {"viewport": "viewport handle (list_viewports)", "layers": "list of layer names", "color?": ACI,
+                                "linetype?": "", "lineweight?": "mm", "transparency?": "percent", "plot_style?": "STB drawings", "reset?": "true: remove overrides first"}),
     },
     "External references and underlays": {
-        "xref_attach": ("Attach a drawing as an external reference.",
-                        {"path": "full path to a .dwg", "name?": "", "at?": "[x,y,z] default origin", "layer?": "", "layout?": ""}),
+        "xref_attach": ("Attach (or overlay) a drawing as an external reference.",
+                        {"path": "full path to a .dwg", "name?": "", "at?": "[x,y,z] default origin", "rotation_deg?": "", "scale?": "",
+                         "overlay?": "default false (attach); overlay: not carried into drawings that reference this one",
+                         "layer?": "", "layout?": ""}),
+        "xref_clip": ("Clip an xref or block reference to a polygon or rectangle (XCLIP, showing the inside); or remove its clip. "
+                      "An inverted clip is not possible through the API (use XCLIP > Invert clip in Civil 3D).",
+                      {"handle": "", "points?": "[[x,y], ...] boundary", "rectangle?": "[xmin, ymin, xmax, ymax]",
+                       "remove?": "true"}),
         "xref_reload": ("Reload xrefs (all when names is omitted); runs after the commit.", {"names?": "xref names"}),
         "xref_detach": ("Detach xrefs; runs after the commit.", {"names": "xref names"}),
         "xref_bind": ("Bind xrefs into the drawing; runs after the commit.", {"names": "xref names", "insert?": "true: plain names (Insert); default Bind (xref$0$ prefixes)"}),
@@ -650,6 +737,16 @@ EDIT_GROUPS: dict[str, Group] = {
                                      "site?": "", "layer?": "", "style?": "", "label_set?": "", "description?": ""}),
         "alignment_offset_create": ("Create an offset alignment (negative offset = left), optionally for a station range.",
                                     {"name": "", "parent": "", "offset": "", "start_station?": "", "end_station?": "", "style?": ""}),
+        "alignment_geometry_edit": ("Change the geometry of an existing alignment through its PIs, keeping the alignment (name, "
+                                    "profiles, views, labels) and its starting station: move a PI, set or remove the curve at a PI "
+                                    "(radius, spirals), insert or delete a PI, or replace every PI. Tangent - curve - tangent layouts; "
+                                    "offset and curb-return alignments are refused. The reply lists the PIs before and after.",
+                                    {"alignment": "",
+                                     "edits?": "[{action: move_pi {pi, to, radius?} | set_curve {pi, radius?, spiral_in?, spiral_out?} | "
+                                               "remove_curve {pi} | insert_pi {after, at, radius?} | delete_pi {pi}}] in order; pi 1 = start",
+                                     "points?": "[[x,y], ...] replace every PI", "radius?": "with points: at every interior PI",
+                                     "curves?": "with points: per interior PI, radius or {radius, spiral_in?, spiral_out?} or null",
+                                     "spiral_in?": "with points + radius", "spiral_out?": ""}),
         "superelevation_slope_set": ("Change the cross slope of one lane or shoulder at an existing superelevation critical "
                                      "station (see get_superelevation).",
                                      {"alignment": "", "station": "", "slope_percent": "e.g. -2.5",
@@ -784,6 +881,26 @@ EDIT_GROUPS: dict[str, Group] = {
         "style_copy": ("Copy a Civil 3D style under a new name, so the copy can be changed and the original kept (any kind list_styles "
                        "knows: label, object, band, band set, ...).",
                        {"kind": "as list_styles", "name": "existing style", "new_name": "", "if_exists?": "fail (default) | skip", "description?": ""}),
+        "style_set": ("Set values of a Civil 3D style by path, as get_style lists them under 'settable': e.g. profile view "
+                      "graph_style.vertical_exaggeration, bottom_axis.major_tick_style.interval, left_axis.title_style.text, "
+                      "grid_style.grid_padding_left; surface contour_style.major_contour_interval; point marker_type. Annotation sizes "
+                      "are in the drawing's plotted units (metres on paper in a metric drawing: 2.5 mm = 0.0025); angles in radians.",
+                      {"kind": "as list_styles", "name": "", "values": "{path: value, ...}", "description?": ""}),
+        "style_display_set": ("Change the display components of a style per view (visible, colour, layer, linetype, lineweight) or its "
+                              "hatch components (pattern, angle, scale): e.g. hide a surface style's triangles, colour its major "
+                              "contours, hatch a pipe style's section. get_style lists the components.",
+                              {"kind": "as list_styles", "name": "", "view?": "plan (default) | model | profile | section",
+                               "components": "[{component (or 'all'), part?: display (default) | hatch | marker | label, view?, visible?, "
+                                             "color?, layer?, linetype?, lineweight?, linetype_scale?, pattern?, angle_deg?, scale?, spacing?, hatch_type?}]"}),
+        "label_style_edit": ("Edit the components of an existing label style without rebuilding it: text contents, height, colour, "
+                             "attachment, offsets, angle, visibility, border; rename or remove a component; add new text components.",
+                             {"kind": "pipe_label | structure_label | point_label | ...", "name": "",
+                              "components?": "[{name, text?, height?: mm, color?, attachment?, x_offset?: mm, y_offset?: mm, angle_deg?, visible?, border?, rename?, remove?}]",
+                              "add?": "[{name, text, height?, attachment?, x_offset?, y_offset?}]"}),
+        "style_transfer": ("Copy styles from another drawing or template into this one (import), or from this one into another "
+                           "drawing / template (export, written after the batch commits; that file must not be open).",
+                           {"direction": "import | export", "file": "full path of a .dwg / .dwt", "kind": "as list_styles",
+                            "names": "style names", "conflict?": "ignore (default: keep what is there) | rename | override"}),
         "band_style_set": ("Change a band style's title and size (what the band writes at each station is set in Civil 3D's dialog).",
                            {"kind": "band_profile_data | band_pipe_network | ...", "name": "", "title?": "", "height?": "mm on paper",
                             "title_width?": "mm", "title_text_height?": "mm"}),
