@@ -19,7 +19,7 @@ results").**
 | H-1 | High | `quantity_report` and `corridor_transitions_set export_csv` write files inside the transaction: on dry runs, on rolled-back batches, over existing files (a report could replace a .dwg) | Fixed, passed live |
 | M-1 | Medium | Unknown parameter names are ignored, and optional text of the wrong type counts as absent | Fixed: names in the server (tested), value types in the plugin (passed live, importers included) |
 | M-2 | Medium | Dependencies are version ranges, not a lock; the stated minimum SDK does not start | Fixed, tested |
-| M-3 | Medium | Context cost: 38 KB tool description, replies pretty-printed (1.7 to 2.3 times larger) | Replies fixed, tested. Description default not changed (decision, see M-3) |
+| M-3 | Medium | Context cost: 38 KB tool description, replies pretty-printed (1.7 to 2.3 times larger) | Replies fixed, tested. Description: an index by default after 0.28.1, 13 KB (tested offline, not checked in a client) |
 | L-1 .. L-9 | Low | See the table | Fixed: L-1, L-2, L-3, L-4, L-8, L-9. L-7 settled live (no defect). Open: L-5 (by design), L-6 |
 
 No defect found in: the handshake, stdout framing (no stray output on stdout), request-ID and token handling of the
@@ -137,9 +137,13 @@ operation level confirmed in code; fixed)
 - What was wrong: results went out as JSON with a 2-space indent: 1.66 times the compact size for a 500-layer list,
   2.31 times for a 2,000-point coordinate list. The `civil3d` tool description is 38,260 bytes (32.6 KB at 0.26).
 - Fix: tools return compact JSON text (`_reply` / `_text`); failure receipts too.
-- Not changed, on purpose: the description default. `C3D_MCP_COMPACT=1` already gives 7.7 KB, but making it the
-  default changes how well each client picks parameters, and that needs a check in Claude Desktop, Codex and ChatGPT
-  (still open in HANDOFF). The README now states the real sizes (38 / 8 / 68 KB).
+- Description, in 0.28.1: left as it was, because a thinner default changes how well each client picks parameters.
+- Description, after 0.28.1 (decided by Mohamed, 5 Dec): the default is an index, 13,282 bytes (65 % less): each
+  entry's name and required parameters, `...` where it has optional ones, no summaries. The description tells the
+  client to call `help` before the first use and not to guess, the method the Revit and CSI servers use; M-1 makes it
+  safe, since a guessed parameter name is now refused with the accepted list. `help` also takes a `[group title]` and
+  returns what each entry of the group does. `C3D_MCP_STANDARD=1` restores the 38 KB form; compact (7.7 KB) and full
+  (68 KB) are unchanged. Offline suite ALL OK. Still open: the check in Claude Desktop, Codex and ChatGPT.
 
 ### Low
 

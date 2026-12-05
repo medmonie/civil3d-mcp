@@ -144,7 +144,7 @@ Everything goes through one MCP tool: `civil3d(action, params)`. A parameter end
 
 | Name | Parameters | What it does |
 |---|---|---|
-| `help` | `topic?` an action or edit operation name, or several separated by commas | This catalogue with every parameter. Pass topic to narrow it. |
+| `help` | `topic?` an action or edit operation name (full summary and every parameter), a [group title] as in the tool description (what each of its entries does), or several of either separated by commas | This catalogue with every parameter. Pass topic to narrow it. |
 | `check_layer_names` | `pattern` regular expression<br>`skip_xref_layers?` default true<br>`target?` from get_drawing_info | QA: layers whose names do not fully match a regular expression (e.g. the BEP layer convention). |
 | `check_default_names` | `target?` drawing target from get_drawing_info; defaults to the drawing read first | QA: surfaces, alignments and networks still carrying Civil 3D's auto-generated names. |
 | `sewergems_check` | `path?` full path of the SewerGEMS workbook (.xlsx with sheets Manhole, Outfall, Conduit)<br>`manholes_csv?` or: manhole FlexTable CSV (must include X and Y)<br>`outfalls_csv?`<br>`conduits_csv?` conduit FlexTable CSV<br>`rename_csv?` two columns: SewerGEMS label, drawing label (e.g. MH-19,MH-1-19)<br>`line_prefix?` default 'LINE' (lines are LINE1, LINE1-3, ...) | Read a Bentley SewerGEMS export and check it without drawing: manholes, conduits, drops, problems (missing nodes, uphill pipes, crown above ground, ...) and the profile lines it would make. |

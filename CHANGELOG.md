@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.28.2
+
+- **The tool description is an index by default: about 13 KB instead of 38 KB** (65 % less in every message). Each
+  action and edit operation is listed by name with its required parameters and `...` where it has optional ones; what
+  it does and what its parameters mean are read with `help` before the first use.
+  The description says so ("do not guess a parameter's name or format"), and since 0.28.1 a guessed name is refused
+  with the accepted list instead of being ignored. `C3D_MCP_STANDARD=1` restores the 0.26 - 0.28.1 description;
+  `C3D_MCP_COMPACT` and `C3D_MCP_FULL` are unchanged.
+- `help` takes a group title as topic (`[Pressure networks]`, with or without brackets, read and edit groups of that
+  title together): what each entry of the group does, without parameters. Titles and names can be mixed, comma-separated.
+  An unknown topic is answered with the list of group titles.
+- Server only; the plugin is unchanged apart from its version. Offline suite ALL OK. Live, 5 Dec 2026:
+  `tests\run_index_live.bat` 13 / 13: the real stdio server against Civil 3D 2027 (index description of 13,282 bytes,
+  `help` by group title and by name, unknown names refused with the nearest accepted one, a dry-run edit through the
+  server leaving the drawing unchanged); laptop build 0 errors, package RESULT=OK. **Not checked in a client** (Claude
+  Desktop, Codex, ChatGPT): whether each one calls `help` before the first use as reliably as with the larger
+  description.
+
 ## 0.28.1 (audit of 0.28.0, `docs/AUDIT_0.28.md`)
 
 Server (offline suite ALL OK on the locked versions, on the newest allowed ones and on MCP SDK 1.23.3):

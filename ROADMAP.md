@@ -158,7 +158,9 @@ Packages are in the suggested order.
 - #79 open: layer filters, Excel-linked tables (`DataLink`), Publish (#46).
 - #80: 0.24 compact mode (`C3D_MCP_COMPACT=1`, names only, about 12 %); 0.26 standard level by default (required
   parameters + start of summary, 57 % of the full description), `C3D_MCP_FULL=1` for the old one, and MCP resources
-  `civil3d://help`, `civil3d://help/{topic}`, `civil3d://drawing`. Client check (Claude Desktop, Codex split, ChatGPT) pending.
+  `civil3d://help`, `civil3d://help/{topic}`, `civil3d://drawing`. After 0.28.1: an index by default (names + required
+  parameters, about 13 KB, a third of the standard level), help by group title, `C3D_MCP_STANDARD=1` for the 0.26 level.
+  Client check (Claude Desktop, Codex split, ChatGPT) pending.
 
 ### AutoCAD and style packages (from `claude/AUTOCAD_STYLE_GAP_0.26.md`, 1 Dec 2026) - v0.27
 

@@ -1,4 +1,4 @@
-"""Offline test of the v0.26 tool description levels and MCP resources (roadmap #80): standard (default), compact,
+"""Offline test of the tool description levels and MCP resources (roadmap #80): index (default), standard, compact,
 full; civil3d://help, civil3d://help/{topic}, civil3d://drawing (Civil 3D not needed: an unreachable bridge is reported)."""
 import asyncio
 import json
@@ -23,7 +23,11 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 
+os.environ.pop("C3D_MCP_STANDARD", None)
+index = catalog.tool_description("all")
+os.environ["C3D_MCP_STANDARD"] = "1"
 standard = catalog.tool_description("all")
+os.environ.pop("C3D_MCP_STANDARD")
 os.environ["C3D_MCP_FULL"] = "1"
 full = catalog.tool_description("all")
 full_edit = catalog.tool_description("edit")
@@ -32,10 +36,21 @@ os.environ["C3D_MCP_COMPACT"] = "1"
 compact = catalog.tool_description("all")
 os.environ.pop("C3D_MCP_COMPACT")
 
-check("default level is standard", catalog.detail() == "standard")
-check("standard is at most 65 % of full", len(standard) <= 0.65 * len(full), f"{len(standard)} vs {len(full)}")
-check("compact is smaller than standard", len(compact) < len(standard), f"{len(compact)}")
 names = list(catalog.READ_ACTIONS) + list(catalog.EDIT_OPS) + list(catalog.LOCAL_ACTIONS)
+# the default: an index (name, required parameters, '...' for optional ones); help gives the rest
+check("default level is index", catalog.detail() == "index")
+check("index is at most 40 % of standard", len(index) <= 0.40 * len(standard), f"{len(index)} vs {len(standard)}")
+check("compact is smaller than index", len(compact) < len(index), f"{len(compact)}")
+check("index lists every name", all(f"- {n}" in index for n in names),
+      ", ".join(n for n in names if f"- {n}" not in index)[:200])
+check("index keeps required parameters and marks optional ones", "- section_labels_add(alignment, group, ...)" in index)
+check("index: an entry without parameters has no parentheses", "- list_surfaces\n" in index)
+check("index carries no summaries", "- list_surfaces:" not in index and "Surfaces: name, type" not in index)
+check("index tells the client to call help first", "call help with topic=<name>" in index and "Do not guess" in index
+      and "topic=<[group title]>" in index)
+check("index keeps the edit rules", "First call get_drawing_info" in index)
+# the 0.26 - 0.28.1 default, still available with C3D_MCP_STANDARD=1
+check("standard is at most 65 % of full", len(standard) <= 0.65 * len(full), f"{len(standard)} vs {len(full)}")
 check("standard lists every name", all(f"- {n}" in standard for n in names),
       ", ".join(n for n in names if f"- {n}" not in standard)[:200])
 check("standard keeps required parameters", "- section_labels_add(alignment, group, +" in standard)
@@ -44,6 +59,22 @@ check("full keeps every parameter description", "marker_style?" in full_edit and
 split_edit = catalog.tool_description("edit")
 check("split edit tool points to civil3d_read help", "civil3d_read help" in split_edit)
 check("split import tool points to civil3d_read help", "civil3d_read help" in catalog.tool_description("import"))
+
+# help with a group title: what each entry of the group does (the index has no summaries)
+group = catalog.help_data("[Pressure networks]")["[Pressure networks]"]
+check("group help has the read actions and the edit operations of that title",
+      "list_pressure_pipes" in group.get("readActions", {}) and "pressure_add" in group.get("editOperations", {}), str(list(group)))
+check("group help gives summaries, not parameters", isinstance(group["readActions"]["list_pressure_pipes"], str))
+check("group title without brackets, any case", "[terrain]" in catalog.help_data("terrain"))
+check("group help hides edit operations from a read-only server",
+      "editOperations" not in catalog.help_data("[Pressure networks]", include_edits=False)["[Pressure networks]"])
+mixed = catalog.help_data("[Blocks], list_pipes")
+check("group and name in one call", {"[Blocks]", "list_pipes"} <= set(mixed), str(list(mixed)))
+try:
+    catalog.help_data("no_such_topic")
+    check("unknown topic names the groups", False)
+except ValueError as exc:
+    check("unknown topic names the groups", "[Gravity networks]" in str(exc), str(exc)[:120])
 
 mcp = server.create_server()
 ro = server.create_server(read_only=True)
@@ -72,7 +103,7 @@ async def resources():
 
 
 asyncio.run(resources())
-print(f"description: standard {len(standard)}, compact {len(compact)}, full {len(full)} chars "
-      f"({100 * len(standard) // len(full)} % / {100 * len(compact) // len(full)} % of full)")
+print(f"description: index {len(index)} (default), standard {len(standard)}, compact {len(compact)}, full {len(full)} chars "
+      f"(index is {100 * len(index) // len(standard)} % of standard)")
 print("ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

@@ -324,7 +324,9 @@ PP_SHEETS_INPUT = {
 
 # computed in the MCP server from read actions; they never reach the plugin under these names
 LOCAL_ACTIONS: Group = {
-    "help": ("This catalogue with every parameter. Pass topic to narrow it.", {"topic?": "an action or edit operation name, or several separated by commas"}),
+    "help": ("This catalogue with every parameter. Pass topic to narrow it.",
+             {"topic?": "an action or edit operation name (full summary and every parameter), a [group title] as in the tool "
+                        "description (what each of its entries does), or several of either separated by commas"}),
     "check_layer_names": ("QA: layers whose names do not fully match a regular expression (e.g. the BEP layer convention).",
                           {"pattern": "regular expression", "skip_xref_layers?": "default true", "target?": "from get_drawing_info"}),
     "check_default_names": ("QA: surfaces, alignments and networks still carrying Civil 3D's auto-generated names.",
@@ -1297,11 +1299,12 @@ EDIT_PARAMS = {"operations": "list of edit operations", "target": "drawing targe
 
 
 def detail() -> str:
-    """How much the tool description carries (roadmap #80):
-    'standard' (default): each entry's parameter names and the first clause of its summary; parameter descriptions and
-                  full summaries come from help(topic) or the MCP resources civil3d://help/{topic} (about half the size);
-    'compact'   (C3D_MCP_COMPACT=1): names only, about an eighth;
-    'full'      (C3D_MCP_FULL=1): every summary and parameter description, as up to 0.25."""
+    """How much the tool description carries (roadmap #80). The description is sent with every message, so the default
+    is an index; what an entry does and what its parameters mean come from help(topic) or civil3d://help/{topic}:
+    'index'    (default since 0.28.2): each entry's name and its required parameters, '...' where it has optional ones;
+    'standard' (C3D_MCP_STANDARD=1): the index plus the start of each summary (the default of 0.26 - 0.28.1, 3 times larger);
+    'compact'  (C3D_MCP_COMPACT=1): names only;
+    'full'     (C3D_MCP_FULL=1): every summary and parameter description, as up to 0.25."""
     import os
     def on(name: str) -> bool:
         return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
@@ -1309,7 +1312,9 @@ def detail() -> str:
         return "compact"
     if on("C3D_MCP_FULL"):
         return "full"
-    return "standard"
+    if on("C3D_MCP_STANDARD"):
+        return "standard"
+    return "index"
 
 
 def compact() -> bool:
@@ -1327,14 +1332,15 @@ def _first_sentence(summary: str, limit: int = 90) -> str:
 
 
 def _short_params(params: dict) -> list[str]:
-    """Standard mode: the required parameters, then a count of the optional ones (help(topic) lists them)."""
+    """Index and standard: the required parameters, then a count of the optional ones (help(topic) lists them)."""
     required = [p for p in params if not p.endswith("?")]
     optional = len(params) - len(required)
     return required + ([f"+{optional} optional"] if optional else [])
 
 
 def _signatures(groups: dict[str, Group]) -> list[str]:
-    """One heading per group, one line per entry: '- name(param, param?): summary' (standard: the first clause)."""
+    """One heading per group, one line per entry: '- name(param, +N optional)' (index), the same with the start of the
+    summary (standard), or '- name(param, param?): summary' (full)."""
     out: list[str] = []
     level = detail()
     for title, group in groups.items():
@@ -1344,9 +1350,16 @@ def _signatures(groups: dict[str, Group]) -> list[str]:
             out.append(", ".join(group))
             continue
         for name, (summary, params) in group.items():
-            text = summary if level == "full" else _first_sentence(summary)
-            names = list(params) if level == "full" else _short_params(params)
-            out.append(f"- {name}({', '.join(names)}): {text}" if names else f"- {name}: {text}")
+            if level == "index":
+                # required parameters; '...' when there are optional ones too (their count is not worth 3 KB a message)
+                required = [p for p in params if not p.endswith("?")]
+                names = required + (["..."] if len(required) < len(params) else [])
+            else:
+                names = list(params) if level == "full" else _short_params(params)
+            entry = f"- {name}({', '.join(names)})" if names else f"- {name}"
+            if level != "index":
+                entry += ": " + (summary if level == "full" else _first_sentence(summary))
+            out.append(entry)
     return out
 
 
@@ -1359,6 +1372,14 @@ def _help_hint() -> str:
         return (" Here each entry shows its required parameters, how many optional ones it has, and the start of its summary: "
                 "before using an action or operation for the first time, call help with topic=<name> (several: comma-separated) "
                 "for the full summary and every parameter (also readable as the MCP resource civil3d://help/<name>).")
+    if level == "index":
+        return (" The lists below are an index: each entry's name and its required parameters; '...' means it also takes "
+                "optional ones, an entry without parentheses takes none. What an entry does and what its parameters mean "
+                "are NOT listed here. Before the first use of an action or edit operation in a conversation, call help with "
+                "topic=<name> (several: comma-separated): it returns the full summary and every parameter with its "
+                "description (also readable as the MCP resource civil3d://help/<name>). To choose between the entries of a "
+                "group, call help with topic=<[group title]>: it returns what each one does. Do not guess a parameter's "
+                "name or format: unknown parameters are refused.")
     return ""
 
 
@@ -1370,7 +1391,8 @@ def tool_description(mode: str = "all") -> str:
                    "Civil 3D (it draws, so it needs edit permission). Call with action=<name> and params={...}; run the matching "
                    "*_check / pp_sheets_plan action of the read tool first, and pass target and request_id from get_drawing_info.")
         if detail() != "full":
-            out.append("Entries show required parameters and a count of optional ones: civil3d_read help with topic=<name> gives every parameter.")
+            out.append("Entries show their required parameters ('...' or a count: optional ones too): civil3d_read help "
+                       "with topic=<name> gives what the entry does and every parameter; call it before the first use.")
         out += _signatures({"Imports": {k: v for k, v in LOCAL_ACTIONS.items() if k in IMPORT_ACTIONS}})
         return "\n".join(out)
     if mode in ("all", "read"):
@@ -1383,10 +1405,12 @@ def tool_description(mode: str = "all") -> str:
         out += _signatures({"QA / help": local})
     if mode in ("all", "edit"):
         out.append("\nEDIT ACTION\n- edit(operations, target, request_id, dry_run?): " + EDIT_ACTION)
+        shown = ("required parameters, a count of optional ones and the start of each summary" if detail() == "standard"
+                 else "names only" if detail() == "compact" else "required parameters, '...' where there are optional ones")
         out.append("\nEDIT OPERATIONS (each is {op: name, ...})" + (
             "" if detail() == "full" or mode == "all" else
-            " - required parameters, a count of optional ones and the start of each summary: civil3d_read help with "
-            "topic=<op name> (several: comma-separated) gives the full entry; call it before using an operation for the first time."))
+            f" - {shown}: civil3d_read help with topic=<op name> (several: comma-separated) gives the full entry, "
+            "topic=<[group title]> what each operation of a group does; call it before using an operation for the first time."))
         out += _signatures(EDIT_GROUPS)
         out.append("\nCoordinates are drawing units (easting, northing, elevation). Objects are addressed by name, parts and "
                    "plain entities by the 'handle' the read actions return. Before a large edit, read the relevant lists, "
@@ -1406,11 +1430,26 @@ def help_data(topic: str | None = None, *, include_edits: bool = True) -> dict:
         if include_edits:
             data.update(edit=edit, editOperations=full(EDIT_OPS))
         return data
-    if "," in topic:   # several topics in one call (compact mode)
+    if "," in topic:   # several topics in one call
         merged: dict = {}
         for t in [x.strip() for x in topic.split(",") if x.strip()][:40]:
             merged.update(help_data(t, include_edits=include_edits))
         return merged
+    title = topic.strip().strip("[]").strip().casefold()
+    if title and topic.strip() not in READ_ACTIONS and topic.strip() not in EDIT_OPS and topic.strip() not in LOCAL_ACTIONS:
+        # A group title as printed in the tool description: what each entry of the group does (the index has no
+        # summaries). Read and edit groups can share a title; parameters come from help with the names.
+        found: dict = {}
+        sections = [("readActions", READ_GROUPS), ("localActions", {"QA / help": local})]
+        if include_edits:
+            sections.append(("editOperations", EDIT_GROUPS))
+        for key, groups in sections:
+            for name, group in groups.items():
+                if name.casefold() == title:
+                    found[key] = {entry: summary for entry, (summary, _) in group.items()}
+        if found:
+            return {f"[{topic.strip().strip('[]').strip()}]": {
+                **found, "next": "help with topic=<name> (several: comma-separated) gives every parameter of an entry."}}
     if include_edits and topic == "edit":
         return {"edit": {**edit, "operations": full(EDIT_OPS)}}
     if include_edits:
@@ -1419,4 +1458,6 @@ def help_data(topic: str | None = None, *, include_edits: bool = True) -> dict:
         if topic in group:
             summary, params = group[topic]
             return {topic: {"summary": summary, "params": params, "kind": kind}}
-    raise ValueError(f"Unknown help topic '{topic}'.")
+    groups = sorted({*READ_GROUPS, "QA / help", *(EDIT_GROUPS if include_edits else ())})
+    raise ValueError(f"Unknown help topic '{topic}'. Pass an action or edit operation name, or one of the group titles: "
+                     + ", ".join(f"[{g}]" for g in groups) + ".")

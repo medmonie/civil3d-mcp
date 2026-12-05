@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.28.1 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.28.2 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -97,15 +97,18 @@ C3D_MCP_SPLIT = "1"
 allow reads without allowing edits (the CSI MCP servers do the same). The ChatGPT desktop app and Codex share this
 configuration.
 
-**Tool description size.** The tool description is sent with every message. Since 0.26 it lists each action with
-its required parameters, a count of the optional ones and the start of its summary (about 38 KB, 56 % of the full
-list); the client reads the full entry with `help` (topic=name, several comma-separated) or as the MCP resource
-`civil3d://help/<name>` before first use. Set in the server's `env` (Claude Desktop: `"env": {"C3D_MCP_COMPACT": "1"}`
-in the civil3d entry):
+**Tool description size.** The tool description is sent with every message, so by default it is an index: each
+action and edit operation by name with its required parameters, and `...` where it has optional ones (about 13 KB).
+What an entry does and what its parameters mean are read on demand, before the first use: `help` with `topic=<name>`
+(several comma-separated) gives the full summary and every parameter, `topic=<[group title]>` (e.g.
+`[Pressure networks]`) gives what each entry of a group does; the same is readable as the MCP resource
+`civil3d://help/<name>`. Other levels are set in the server's `env`
+(Claude Desktop: `"env": {"C3D_MCP_STANDARD": "1"}` in the civil3d entry):
 
 | Setting | Description | Size |
 |---|---|---|
-| (none) | required parameters + start of summary | about 38 KB |
+| (none) | index: names and required parameters | about 13 KB |
+| `C3D_MCP_STANDARD = "1"` | the index plus a count of optional parameters and the start of each summary (the default of 0.26 - 0.28.1) | about 38 KB |
 | `C3D_MCP_COMPACT = "1"` | names only | about 8 KB |
 | `C3D_MCP_FULL = "1"` | every summary and parameter description (as up to 0.25) | about 68 KB |
 
@@ -612,7 +615,7 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
 | #18 block attribute round trip with a real title block (`..\Drawing with title block attribute\*.dwg`, read without opening), live in a new drawing | `tests\run_v025_blocks.bat` | `tests\results\v025_blocks.txt` |
 | Compact tool description (C3D_MCP_COMPACT) and multi-topic help, offline | `python tests\compact_test.py` | console |
 | Parameter names: every name the add-in reads is one the server accepts; unknown names are refused, offline | `python tests\params_test.py` | console |
-| 0.26 tool description levels (standard / compact / full) and MCP resources, offline | `python tests\resources_test.py` | console |
+| Tool description levels (index / standard / compact / full), help by group title and MCP resources, offline | `python tests\resources_test.py` | console |
 | 0.26 labels (section / profile / alignment / catchment / segment), #37 sheet index, #47 fit-to-paper PDF, crossing labels, live in a new metric DrawingN | `tests\run_v026.bat` | `tests\results\v026.txt` |
 | 0.27 AutoCAD and style packages (text / label / alignment geometry edits, style_set / style_display_set / label_style_edit / style_transfer, offset / explode / join / mirror / break / extend / polyline / arrays, display, publish_pdf, dimensions, xline / mline / solid, xref clip), live in a new metric DrawingN | `tests\run_v027.bat` | `tests\results\v027.txt` |
 | 0.23 (file boundary, points_export, permission retry, coordinate system, whole-number checks), live | `tests\run_v023.bat` | `tests\results\v023.txt` |
