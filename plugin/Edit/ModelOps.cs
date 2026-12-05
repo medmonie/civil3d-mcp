@@ -451,9 +451,9 @@ internal static class ModelOps
     {
         const string op = "surface_definition_add";
         var tin = FindTinForWrite(c.Civ, c.Tr, NeedStr(p, "surface"));
-        string kind = Choice(p, "kind", "", "contours", "dem", "point_group", "drawing_objects", "wall_breaklines", "breakline_file");
+        string kind = Choice(p, "kind", "", "contours", "dem", "point_group", "drawing_objects", "wall_breaklines", "breakline_file", "point_file");
         // Contours need max_distance > weeding_distance: Civil 3D's dialog defaults (100 / 15 / 4 deg); breaklines: none.
-        bool isContours = Choice(p, "kind", "", "contours", "dem", "point_group", "drawing_objects", "wall_breaklines", "breakline_file") == "contours";
+        bool isContours = kind == "contours";
         double mid = PositiveParam(p, "mid_ordinate") ?? 1.0;
         double maxDist = DblParam(p, "max_distance") ?? (isContours ? 100.0 : 0.0);
         double weedDist = DblParam(p, "weeding_distance") ?? (isContours ? 15.0 : 0.0);
@@ -490,6 +490,19 @@ internal static class ModelOps
                 string path = ExistingFile(p, op);
                 if (DblParam(p, "null_elevation") is double ne) tin.DEMFilesDefinition.AddDEMFile(path, true, ne);
                 else tin.DEMFilesDefinition.AddDEMFile(path);
+                items = 1;
+                break;
+            }
+            case "point_file":
+            {
+                // Survey update: points straight from a file into the definition (no COGO points made).
+                string path = ExistingFile(p, op);
+                var formats = CivilDb.PointFileFormatCollection.GetPointFileFormats(c.Db);
+                string fmt = NeedStr(p, "format");
+                CivilDb.PointFileFormat format;
+                try { format = formats[fmt]; }
+                catch { throw new ArgumentException($"{op}: point file format '{fmt}' not found. Use list_point_file_formats."); }
+                tin.PointFilesDefinition.AddPointFile(path, format);
                 items = 1;
                 break;
             }

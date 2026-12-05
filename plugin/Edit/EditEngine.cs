@@ -48,6 +48,8 @@ internal static class EditEngine
         DraftOps.Register(Ops);
         LabelPackOps.Register(Ops);
         SectionLabelOps.Register(Ops);
+        SheetNetworkOps.Register(Ops);
+        CorridorQtoOps.Register(Ops);
         CommandOps.Register(Ops);
         PressureOps.Register(Ops);
         StyleOps.Register(Ops);

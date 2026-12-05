@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.27.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.28.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -282,7 +282,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 87 read actions, 12 QA / help / import / compare / sheet actions, and 195 edit operations inside the
+One tool, `civil3d(action, params)`: 94 read actions, 12 QA / help / import / compare / sheet actions, and 206 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return
@@ -297,8 +297,8 @@ by the AI client with your criteria, on top of this data.
 | Drawing (AutoCAD) | Drawing info, layers, entity counts by type or layer, your selection, objects by handle, entities with geometry (lines, polylines, circles, arcs, text, blocks with attributes, hatches, dimensions), blocks, layouts |
 | Sheets and set-up | Viewports (scale, model area, twist, frozen layers), named views, xrefs with status, text / dimension / multileader / table styles, linetypes, layer states, annotation scales, page setups, a block's attributes and dynamic properties |
 | Terrain | Surfaces and their elevations, elevation at a point, elevations at many points or along a line in one call, cut / fill of a volume surface, surface analysis ranges and watersheds, COGO points, point groups, point file formats, description keys, user-defined properties of points and parcels, feature lines, parcels |
-| Alignments | Alignments, station / offset to point and back, profiles, profile elevation at a station, profile views, sample lines, section views, section data ([offset, elevation] per source at each sample line), superelevation (curves, critical stations, lane and shoulder slopes), corridor intersections |
-| Corridors | Corridors with baselines, regions and corridor surfaces; a corridor section at a station (points, links and shapes with codes); assemblies with their subassemblies |
+| Alignments | Alignments, station / offset to point and back, profiles, profile elevation at a station, profile views, sample lines, section views, section data ([offset, elevation] per source at each sample line), per-view overrides and hatch areas of a profile view (0.28), superelevation (curves, critical stations, lane and shoulder slopes), corridor intersections |
+| Corridors | Corridors with baselines, regions and corridor surfaces; a corridor section at a station (points, links and shapes with codes); assemblies with their subassemblies; transitions, region stations and overrides, codes with pay items, pay items on objects (0.28) |
 | Gravity networks | Networks, pipes (size, slope, length, connections), structures (rim, sump), parts lists with families and sizes, every catalogue field of a part (`get_part_data`), ground and cover along every pipe, hydraulic grade lines next to crown and rim levels, distances between the pipes of two networks (gravity and pressure) |
 | Pressure networks | Networks, pipes (diameters, lengths, cover), fittings, appurtenances, pipe runs, parts lists and sizes |
 | Networks and editing aids (0.24, 0.25) | `network_trace` (parts between two parts), `get_source_tags` (import provenance), TIN triangles and vertices, alignment stations and distances, existing view frames / match lines and Civil 3D tables, AutoCAD groups, records purge would remove (`list_unused`), profile view point ↔ station / elevation (`profile_view_point`), superelevation cross slopes (`alignment_cross_slope`) |
@@ -319,9 +319,9 @@ by the AI client with your criteria, on top of this data.
 | Drawing file and sheets | Layouts (create, delete, copy from a template with its title block and viewports), page setups, viewports (at a scale, from a window or a named view, twisted, locked, layers frozen per viewport), named views, save / save as / save a copy / export DXF, PDF of one layout, a multi-sheet PDF, or one PDF per layout; one PDF of layouts on different paper sizes (`publish_pdf`, 0.27); layer colour / linetype / lineweight / transparency overrides per viewport |
 | External references | Attach or overlay, reload, detach and bind xrefs; clip an xref or block (XCLIP); PDF and image underlays |
 | AutoCAD styles and set-up | Text, dimension and multileader styles; linetypes; annotation scales; layer states; purge |
-| Terrain | COGO points (add, change, remove); import a point file (survey) into a point group; point groups with queries; description keys; TIN surfaces from points, breaklines (from points or from feature lines), boundaries, rebuild; elevation, slope and slope-arrow banding; waterdrop paths; volume surfaces with cut / fill; feature lines |
-| Alignments | Alignments from PIs with curves or from a polyline; edit an existing alignment's geometry by PI (move, curve radius / spirals, insert, delete, replace - `alignment_geometry_edit`, 0.27); offset alignments; superelevation slopes at critical stations; layout profiles from PVIs; surface profiles; profile views (with network parts); sample lines; section views |
-| Corridors | Assemblies from stock subassemblies; corridors (alignment + profile + assembly); corridor surfaces; rebuild |
+| Terrain | COGO points (add, change, remove); import a point file (survey) into a point group; point groups with queries, custom queries and groups of groups (0.28); description keys; TIN surfaces from points, breaklines (from points or from feature lines), boundaries, point files, rebuild; enable, disable, reorder or remove definition operations (`surface_operations_set`, 0.28); elevation, slope and slope-arrow banding; waterdrop paths; volume surfaces with cut / fill; feature lines |
+| Alignments | Alignments from PIs with curves or from a polyline; edit an existing alignment's geometry by PI (move, curve radius / spirals, insert, delete, replace - `alignment_geometry_edit`, 0.27); offset alignments; superelevation slopes at critical stations; layout profiles from PVIs; surface profiles; profile views (with network parts), stacked profile views, per-view part / profile overrides and hatch areas (0.28); superelevation views (0.28); sample lines; section views, section view group plot style, label sets and layout update (0.28) |
+| Corridors | Assemblies from stock subassemblies; corridors (alignment + profile + assembly); corridor surfaces; rebuild; parameter transitions (sets, CSV import / export), baselines on feature lines, region matching and station overrides; pay items and quantity reports (0.28) |
 | Gravity networks | Create a network; add structures and pipes (connected automatically); change a pipe or a structure (rim, sump); labels; pipe and structure schedules as tables; hydraulic / energy grade lines and flow; add a catalogue family to a parts list; import a SewerGEMS network |
 | Styles and presentation | Create label styles (text, flow arrow) and edit existing ones component by component; any value of a style by path (`style_set`: profile / section view graph, axes, ticks, titles, grid; surface contour intervals; point markers; label style properties); display and hatch components per view (`style_display_set`); copy styles from / to another drawing or template (`style_transfer`); restyle and label a whole network; replace alignment labels; profile view style and ranges; profile view bands; band titles and sizes |
 | Pressure networks | Create, change, erase a network; add pipes (straight or curved), fittings and valves (connected automatically); pipe runs at a depth of cover with automatic bends; move or resize a part; labels |

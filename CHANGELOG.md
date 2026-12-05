@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.28.0
+
+Corridor and quantity pack (PHASES phase 3) and the network and sheet items of `claude/API_REMAINING_0.27.md` tier 1.
+11 new edit operations, 206 in all; 7 new read actions, 94 in all; `point_group_create`, `surface_definition_add` and
+`corridor_region_edit` extended. Type-check 2025 / 2027 clean, 2024 only the known `SwapPartSize` reference error. Offline
+tests ALL OK. Live on Civil 3D 2027 (laptop build 0 errors, 2024 / 2025 / 2027 deployed): `run_v028.bat` 93 / 93 (first
+run 81 / 88), regression `run_v027.bat` 130 / 130. Pay items on a corridor code checked with an id from Civil 3D's
+shipped CSI pay item file (`tests\payitem_probe.py`).
+
+Fixed during the live run:
+- `profile_hatch_set` remove: enumerating the hatch areas and then removing one crashed Civil 3D natively (SEH); the
+  names are now looked up by index.
+- `profile_view_overrides_set`: a gravity part set to `draw: false` leaves the view's override list (Civil 3D drops
+  it), so it is no longer read back; the result and `get_profile_view_overrides` say so, and `profile_view_add_parts`
+  shows it again.
+- `pay_items_set` on corridor codes: Civil 3D accepts only ids of the open pay item file; the error now says so.
+- `section_view_group_set`: `section_views_create` places single views without a group, so the operation found none;
+  new `create_at` makes a section view group of every sample line.
+- Probed live: `superelevation_view_create` also works on an alignment without superelevation data (empty view).
+
+**A - corridors and quantities**
+- `corridor_transitions_set`: transition sets of subassembly parameters along a baseline (start / end station and
+  value, linear, bay taper, cubic, parabolic); add, remove or replace sets; import from and export to CSV.
+- `corridor_baseline_set`: make a baseline follow a grading feature line.
+- `corridor_region_edit`: also clears extra stations, removes station overrides, and matches another region (all,
+  assembly and targets, or frequency).
+- `pay_items_set`: open a pay item file (CSV, TransXML, Florida DOT, takeoff template); attach, remove or clear pay
+  item ids on objects; set the pay items of corridor feature-line codes.
+- `quantity_report`: the material quantity report of a sample line group's material list through an XSL stylesheet.
+- `section_view_group_set`: group plot style, section label sets per source, update the layout.
+- `profile_views_stacked_create`: 2-10 stacked profile views with top / middle / bottom styles.
+- `superelevation_view_create`: a superelevation view of an alignment (empty where it has no superelevation data).
+- Reads: `get_corridor_transitions`, `get_corridor_regions` (extra and overridden stations, feature-line baselines),
+  `get_corridor_codes` (point / link / shape codes, feature-line codes with pay items), `get_pay_items`.
+
+**B - networks and sheets**
+- `profile_view_overrides_set`: per profile view, hide or restyle profiles, gravity pipes and structures, and (2025
+  and later) pressure pipes, fittings and appurtenances. Read: `get_profile_view_overrides`.
+- `profile_hatch_set`: hatch areas of a profile view between an upper and a lower profile with a shape style.
+- `label_group_member_set`: single labels inside a label group (visible, location, rotation, flip, reverse, pin, text
+  overrides, reset). Read: `get_label_group`. `label_set` now points there for group labels.
+- `surface_operations_set`: enable, disable, reorder or remove (with `confirm`) operations of a surface definition,
+  then rebuild. Read: `get_surface_operations`.
+- `point_group_create`: `custom_query` (Civil 3D query text) and `point_groups` (a group of other groups).
+- `surface_definition_add`: kind `point_file` with a point file format.
+
 ## 0.27.0
 
 AutoCAD features and Civil 3D styles (`claude/AUTOCAD_STYLE_GAP_0.26.md`, packages A-F; ROADMAP #81 - #86, closes #46).

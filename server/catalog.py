@@ -85,6 +85,8 @@ READ_GROUPS: dict[str, Group] = {
     },
     "Terrain": {
         "list_surfaces": ("Surfaces: name, type, style, layer, out-of-date flag, min/max/mean elevation.", {}),
+        "get_surface_operations": ("A surface's definition history in build order: kind (AddPoints, AddBreaklines, "
+                                   "SwapEdge, ...) and whether each is enabled.", {"surface": ""}),
         "get_surface_elevation": ("Elevation of a TIN surface at (x, y).", {"surface_name": "", "x": "easting", "y": "northing"}),
         "get_surface_volume": ("Cut, fill and net volume of a TIN volume surface.", {"surface_name": ""}),
         "list_cogo_points": ("COGO points: number, name, easting, northing, elevation, description.", {"limit?": "default 200"}),
@@ -120,6 +122,10 @@ READ_GROUPS: dict[str, Group] = {
         "profile_sheet_window": ("Station range and enclosing plan window for part of a profile view.",
                                  {"alignment_name": "", "profile_view": "", "x_min": "profile drawing X", "x_max": "profile drawing X"}),
         "list_profile_views": ("Profile views: alignment, style, station and elevation range, position in the drawing.", {}),
+        "get_profile_view_overrides": ("Per-view settings of one profile view: each profile, gravity pipe/structure and pressure "
+                                       "pipe/fitting/appurtenance shown, with its draw flag and override style; and its hatch areas. Network parts hidden "
+                                       "in the view are not listed (Civil 3D drops them).",
+                                       {"profile_view": ""}),
         "list_sample_lines": ("Sample line groups with the stations of their sample lines.", {"alignment_name?": "only this alignment"}),
         "list_section_views": ("Section views: alignment, sample line group, sample line, station.", {"limit?": "default 500"}),
         "get_superelevation": ("Superelevation of an alignment: curves and critical stations with the slope of each lane and "
@@ -163,6 +169,12 @@ READ_GROUPS: dict[str, Group] = {
         "get_corridor_targets": ("Subassembly targets of each region (surface, width/offset, elevation/slope) with the objects they "
                                  "point at, and the corridor's slope patterns.",
                                  {"corridor": "", "baseline?": "", "region?": ""}),
+        "get_corridor_transitions": ("Transition sets of each baseline: subassembly, parameters with start/end station and value, "
+                                     "transition type.", {"corridor": "", "baseline?": ""}),
+        "get_corridor_regions": ("Regions of each baseline with their extra stations, overridden stations (geometry / parameters) "
+                                 "and station count; whether the baseline follows a feature line.", {"corridor": "", "baseline?": ""}),
+        "get_corridor_codes": ("Point, link and shape codes a corridor uses, and its feature-line codes with their pay items.", {"corridor": ""}),
+        "get_pay_items": ("Pay item ids attached to objects (QTO), and the pay item file in use.", {"handles": "list"}),
     },
     "Gravity networks": {
         "list_pipe_networks": ("Gravity pipe networks: parts list, reference surface/alignment, pipe and structure counts.", {}),
@@ -249,6 +261,9 @@ READ_GROUPS: dict[str, Group] = {
                       "display / hatch / marker components per view that style_display_set accepts).",
                       {"kind": "a list_styles kind", "name": "", "properties?": "list settable paths (default: yes; label styles: no)",
                        "display?": "list display components (default true)", "filter?": "only paths / components containing this text"}),
+        "get_label_group": ("The labels inside a label group (station, geometry point, profile, contour label groups): index, "
+                            "location, visibility, pinned, rotation, which changes its style allows, text components.",
+                            {"handle": "label group handle", "limit?": "default 200"}),
         "describe_api": ("Developer aid: public members of an Autodesk.* .NET type loaded in Civil 3D.",
                          {"type_name": "full type name", "contains?": "member name filter", "limit?": "default 300"}),
         "diagnose_save": ("Why the drawing cannot be saved ('object cannot be saved ... no file was created'). Read only. Checks "
@@ -431,6 +446,12 @@ EDIT_GROUPS: dict[str, Group] = {
                        "style?": "a style of the label's type (list_styles)", "layer?": "",
                        "texts?": "[{component, text ('' removes the override), justify?: Left|Center|Right}] component names from get_style",
                        "clear_overrides?": "true", "reset?": "all | location | properties (done first)"}),
+        "label_group_member_set": ("Change single labels inside a label group (e.g. one station label of an alignment): "
+                                   "visible, location, rotation, flip, reverse, pin, text overrides, reset. Indexes from get_label_group.",
+                                   {"handle": "label group handle", "indexes?": "[index]", "near?": "[x,y] the label nearest this point",
+                                    "all?": "every label of the group", "visible?": "", "location?": "[x,y] one label only",
+                                    "rotation_deg?": "", "flipped?": "", "reversed?": "", "pinned?": "",
+                                    "texts?": "[{component, text ('' removes the override)}]", "reset?": "all | location | properties"}),
         "object_set": ("Rename / describe / restyle / re-layer a Civil 3D object.",
                        {"kind": "alignment | profile | surface | corridor | assembly | pipe_network | pressure_network", "name": "",
                         "alignment?": "required when kind is profile", "new_name?": "", "description?": "", "style?": "", "layer?": ""}),
@@ -669,6 +690,8 @@ EDIT_GROUPS: dict[str, Group] = {
                                {"name": "", "description?": "", "include_all?": "", "include_numbers?": "", "include_raw_descriptions?": "",
                                 "include_full_descriptions?": "", "include_names?": "", "include_elevations?": "e.g. '>10'",
                                 "exclude_numbers?": "", "exclude_raw_descriptions?": "", "exclude_names?": "", "exclude_elevations?": "",
+                                "custom_query?": "Civil 3D query text instead of the filters, e.g. \"(RawDescription='MH*') AND (PointElevation>10)\"",
+                                "point_groups?": "[group names] whose points this group takes",
                                 "point_style?": "override", "label_style?": "override (list_styles kind point_label)",
                                 "if_exists?": "error (default) | replace"}),
         "description_key_create": ("Add a description key (code, e.g. 'MH*') to a key set (created if missing) with the point "
@@ -685,15 +708,21 @@ EDIT_GROUPS: dict[str, Group] = {
         "surface_waterdrop": ("Waterdrop (flow path) polylines downhill from points on a surface.",
                               {"surface": "", "points": "[[x,y], ...]", "kind?": "polyline2d (default) | polyline3d", "layer?": ""}),
         "surface_definition_add": ("Add data to a TIN surface's definition and rebuild it: contours (polylines at their elevation, "
-                                   "or point lists), a DEM file, a point group, drawing objects, wall breaklines, a breakline (.flt) file.",
-                                   {"surface": "", "kind": "contours | dem | point_group | drawing_objects | wall_breaklines | breakline_file",
+                                   "or point lists), a DEM file, a point group, a point file, drawing objects, wall breaklines, a breakline (.flt) file.",
+                                   {"surface": "", "kind": "contours | dem | point_group | point_file | drawing_objects | wall_breaklines | breakline_file",
+                                    "format?": "point_file: see list_point_file_formats",
                                     "handles?": "contours / drawing objects", "lines?": "contours: [[[x,y,z], ...], ...]",
-                                    "path?": "dem / breakline_file", "null_elevation?": "dem", "point_group?": "",
+                                    "path?": "dem / point_file / breakline_file", "null_elevation?": "dem", "point_group?": "",
                                     "object_type?": "drawing_objects: points | lines | blocks | texts | faces | polyfaces",
                                     "maintain_edges?": "default true", "description?": "",
                                     "walls?": "[{handle, elevation | elevations: [per vertex] (absolute level of the wall's offset side), right_side?: default true}]",
                                     "mid_ordinate?": "default 1", "max_distance?": "supplementing; contours 100, others 0",
                                     "weeding_distance?": "contours 15, others 0", "weeding_angle?": "contours 4, others 0", "minimize_flat_areas?": "contours, default false", "rebuild?": "default true"}),
+        "surface_operations_set": ("Edit a surface's definition history: enable, disable, move or remove operations by index "
+                                   "(get_surface_operations), then rebuild.",
+                                   {"surface": "", "enable?": "[index]", "disable?": "[index]",
+                                    "move?": "[{index, to: top | bottom | up | down}]", "remove?": "[index] (needs confirm: true)",
+                                    "confirm?": "", "rebuild?": "default true"}),
         "surface_create_from": ("Create a surface from a LandXML file (TIN), a DEM (grid surface), a .tin file, a cropped area of "
                                 "another surface, or a static copy of a corridor surface.",
                                 {"name": "", "source": "landxml | dem | tin_file | crop | corridor", "path?": "landxml / dem / tin_file",
@@ -774,6 +803,22 @@ EDIT_GROUPS: dict[str, Group] = {
                                  {"alignment": "", "at": "[x,y] insertion point", "length": "stations per view", "per_row?": "default 5",
                                   "gap_x?": "default 50", "gap_y?": "default 50", "order?": "rows (default) | columns",
                                   "start_corner?": "UpperLeft (default) | LowerLeft | UpperRight | LowerRight", "name?": "", "style?": "", "band_set?": ""}),
+        "profile_views_stacked_create": ("Stacked profile views of an alignment (2-10 views one above the other sharing stations), "
+                                         "with top / middle / bottom view styles.",
+                                         {"alignment": "", "at": "[x,y] insertion point", "views?": "default 3", "gap?": "between views",
+                                          "top_style?": "", "middle_style?": "default: top_style", "bottom_style?": "default: top_style",
+                                          "name?": "", "band_set?": ""}),
+        "profile_view_overrides_set": ("Per-view display of the profiles and network parts in one profile view: hide/show (draw) "
+                                       "and an override style, by name or handle (get_profile_view_overrides). A hidden network part leaves the list; "
+                                       "show it again with profile_view_add_parts.",
+                                       {"profile_view": "", "profiles?": "[{names?: [..] (default: all), draw?, style? ('' = own style)}]",
+                                        "pipes?": "same, gravity pipes", "structures?": "same", "pressure_pipes?": "same (2025+)",
+                                        "fittings?": "same (2025+)", "appurtenances?": "same (2025+)"}),
+        "profile_hatch_set": ("Hatch areas of a profile view between an upper and a lower profile (cut/fill, trench), with a shape style.",
+                              {"profile_view": "", "add?": "[{name, upper, lower, shape_style?}]", "remove?": "[name]"}),
+        "superelevation_view_create": ("A superelevation view (lane slopes along stations) of an alignment; empty where it has no superelevation data.",
+                                       {"alignment": "", "at": "[x,y]", "name?": "default '<alignment> - Superelevation'",
+                                        "description?": "", "layer?": "", "style?": "superelevation view style"}),
         "profile_view_add_parts": ("Show network parts in a profile view.",
                                    {"profile_view": "", "pipe_network?": "gravity network name", "pressure_network?": "", "handles?": "individual parts",
                                     "pipe_names?": "filter gravity pipes by name", "structure_names?": "filter gravity structures by name"}),
@@ -820,12 +865,40 @@ EDIT_GROUPS: dict[str, Group] = {
         "corridor_baseline_add": ("Add a baseline (alignment + profile) to a corridor, with a first region when an assembly is given.",
                                   {"corridor": "", "alignment": "", "profile": "", "name?": "default BL-n", "assembly?": "",
                                    "region?": "default RG-1", "start_station?": "", "end_station?": "", "rebuild?": "default true"}),
-        "corridor_region_edit": ("Regions of a baseline: add, merge, split at a station, move start/end, add or delete extra stations, "
-                                 "assembly frequency.",
+        "corridor_region_edit": ("Regions of a baseline: add, merge, split at a station, move start/end, add, delete or clear extra stations, "
+                                 "assembly frequency, match another region, remove station overrides.",
                                  {"corridor": "", "baseline?": "default: first", "add?": "{name, assembly, start_station, end_station}",
                                   "merge?": "[first region, last region]", "region?": "region to change", "start_station?": "", "end_station?": "",
                                   "split_at?": "station", "add_stations?": "[station | {station, description}]", "delete_stations?": "[station]",
-                                  "frequency?": "{tangents?, curves?, spirals?, profile_curves?}", "rebuild?": "default true"}),
+                                  "frequency?": "{tangents?, curves?, spirals?, profile_curves?}",
+                                  "clear_stations?": "remove every extra station of region", "remove_overridden?": "[station] drop overrides there",
+                                  "match_from?": "region to copy settings from", "match_option?": "all (default) | assembly_and_target | frequency",
+                                  "rebuild?": "default true"}),
+        "corridor_transitions_set": ("Transitions of subassembly parameters along a baseline (e.g. lane width 3.5 -> 5.0 over "
+                                     "a station range): add or remove sets, replace all, import from / export to CSV.",
+                                     {"corridor": "", "baseline?": "default: first",
+                                      "sets?": "[{name, subassembly, region? (default first), name_type?: subassembly_name | class_name, "
+                                               "side?: left | right, comment?, station_locked?, transitions: [{parameter, start_value, end_value, "
+                                               "start_station?, end_station?, type?: linear | bay_taper | cubic_in | cubic_out | parabolic_in | "
+                                               "parabolic_out | reverse_parabolic}]}]",
+                                      "remove?": "[set name]", "replace?": "drop the existing sets first", "import_csv?": "full path",
+                                      "export_csv?": "full path .csv", "rebuild?": "default true"}),
+        "corridor_baseline_set": ("Make a corridor baseline follow a grading feature line (plan and elevations).",
+                                  {"corridor": "", "baseline?": "default: first", "feature_line": "handle", "rebuild?": "default true"}),
+        "pay_items_set": ("Quantity take-off: open a pay item file, attach / remove pay item ids on objects, set pay items of "
+                          "corridor feature-line codes.",
+                          {"pay_item_file?": "{path, format?: csv (default) | transxml | florida_dot | takeoff_template, categorization?: path}",
+                           "handles?": "objects", "add?": "[pay item id]", "remove?": "[pay item id]", "clear?": "",
+                           "corridor_codes?": "[{corridor, code, pay_items: [id]}] (replaces that code's list; ids must exist in the open pay item file)"}),
+        "quantity_report": ("Material quantity report of a sample line group's material list, written through an XSL stylesheet.",
+                            {"alignment": "", "group": "sample line group", "material_list?": "default: the first",
+                             "path": "full output path (e.g. .html)", "stylesheet": "full path of an .xsl"}),
+        "section_view_group_set": ("Section view groups: create one, set its group plot style, section label sets per source, update the "
+                                   "layout after sample lines changed.",
+                                   {"alignment": "", "group": "sample line group", "create_at?": "[x,y] make a new group of every sample line there (section_views_create places single views)",
+                                    "section_view_group?": "default: the last",
+                                    "plot_style?": "group plot style", "label_sets?": "[{source, label_set? (default: the first)}] section label set per section source",
+                                    "update_layout?": ""}),
         "corridor_surface_set": ("Boundaries, masks and breakline codes of a corridor surface.",
                                  {"corridor": "", "surface": "corridor surface name", "feature_line_codes?": "[code] added as breaklines",
                                   "boundaries?": "[{name, extents: true | feature_line_code | points, type?: outside (default) | inside}]",

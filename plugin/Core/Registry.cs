@@ -86,6 +86,14 @@ internal static class Registry
         Read("get_corridor_section", DataRead.GetCorridorSection);
         Read("get_corridor_feature_lines", ModelRead.GetCorridorFeatureLines);
         Read("get_corridor_targets", ModelRead.GetCorridorTargets);
+        // 0.28
+        Read("get_profile_view_overrides", V028Read.GetProfileViewOverrides);
+        Read("get_label_group", V028Read.GetLabelGroup);
+        Read("get_surface_operations", V028Read.GetSurfaceOperations);
+        Read("get_corridor_transitions", V028Read.GetCorridorTransitions);
+        Read("get_corridor_regions", V028Read.GetCorridorRegions);
+        Read("get_corridor_codes", V028Read.GetCorridorCodes);
+        Read("get_pay_items", V028Read.GetPayItems);
         Read("list_catchments", ModelRead.ListCatchments);
         Read("get_alignment_geometry", GeometryRead.GetAlignmentGeometry);
         Read("get_profile_geometry", GeometryRead.GetProfileGeometry);

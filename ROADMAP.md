@@ -21,17 +21,17 @@ This file has two parts: what the Civil 3D MCP does today (v0.16.0), and what co
 
 ---
 
-## 1. What it does today (v0.27.0)
+## 1. What it does today (v0.28.0)
 
-87 read actions and 195 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
+94 read actions and 206 edit operations, plus SewerGEMS / WaterGEMS imports and plan & profile sheets, all through one tool (`civil3d`). Edits run as a single transaction: if anything fails, nothing is changed. A dry run executes and rolls back. Each edit names the drawing it is for and carries a request ID, so it cannot land in the wrong drawing or run twice. Editing needs permission per drawing (`MCPALLOW` or the dialog). Works with Claude, ChatGPT desktop and Codex; ChatGPT in a browser connects read-only. Full parameter list: [docs/ACTIONS.md](docs/ACTIONS.md).
 
 | Area | Read | Create / edit |
 |---|---|---|
 | **Drawing (AutoCAD)** | Drawing info, layers, entity counts, selection, objects by handle, entities by type/layer, blocks, layouts | Layers. Move, copy, rotate, scale and erase objects. Lines, polylines, points, circles, arcs, text, mtext, hatches, dimensions (all types), leaders, tables, construction lines, multilines, 2D solids (in model space or on a layout). Edit geometry: offset, explode, join, mirror, break, extend, polyline vertices, arrays; draw order; text, hatch and table edits; lineweight, transparency, plot style. Blocks and attributes, blocks from other drawings, dynamic blocks. Save / save as |
 | **Sheets and set-up (AutoCAD)** | Viewports, named views, xrefs, styles, layer states, annotation scales, page setups, block properties | Layouts from templates, page setups, viewports, named views, title blocks, **PDF: one layout, multi-sheet, one per layout, or mixed paper sizes in one PDF (Publish)**. Layer overrides per viewport. Text / dimension / multileader styles, linetypes, annotation scales, layer states, purge. Xrefs (attach / overlay, clip, reload, detach, bind), PDF and image underlays |
-| **Terrain** | Surfaces (with elevation and volume), COGO points, feature lines, parcels | COGO points. TIN surfaces from points, breaklines and boundaries. Volume surfaces, feature lines, rebuild |
-| **Alignments and profiles** | Alignments, station ↔ point, profiles, profile elevation, profile views, sample lines, section views | Alignments with curves; edit an existing alignment's geometry by PI. Profiles from PVIs or from a surface. Profile views (style, ranges, bands), parts shown in views. Sample lines, section views |
-| **Corridors** | Corridors, assemblies | Assemblies, corridors, corridor surfaces, rebuild |
+| **Terrain** | Surfaces (with elevation and volume), COGO points, feature lines, parcels | COGO points, point groups with custom queries and groups of groups. TIN surfaces from points, point files, breaklines and boundaries; definition operations enabled / reordered / removed. Volume surfaces, feature lines, rebuild |
+| **Alignments and profiles** | Alignments, station ↔ point, profiles, profile elevation, profile views, sample lines, section views | Alignments with curves; edit an existing alignment's geometry by PI. Profiles from PVIs or from a surface. Profile views (style, ranges, bands), stacked views, parts shown in views, per-view overrides and hatch areas, superelevation views. Sample lines, section views, section view group plot style / label sets / layout |
+| **Corridors** | Corridors, assemblies, transitions, regions with overridden stations, codes, pay items | Assemblies, corridors, corridor surfaces, rebuild, parameter transitions (CSV in / out), feature-line baselines, region matching, pay items, quantity reports |
 | **Gravity networks** | Networks, pipes, structures, parts lists | Networks, pipes and structures (named), edit parts, add families to parts lists, labels |
 | **Pressure networks** | Networks, pipes, fittings, appurtenances, pipe runs, part sizes | Networks, parts, pipe runs with cover, edit parts, labels |
 | **Styles and presentation** | Styles of every kind, and what a style contains | Label styles (create and edit components), any style value by path (`style_set`), display / hatch components per view, styles copied from / to templates, Civil 3D label edits, network styles, alignment label sets, profile view setup, band sets on views, band height |
@@ -177,6 +177,15 @@ Still open from the scan: UCS, layer filters, `DataLink`, annotative scales on o
 `CrossingPipeProfileLabel`, pressure-part overrides in profile views, `Alignment.TrackDistanceToAlignment`,
 `FeatureLine.Reverse`, `Pipe.ManningCoefficient` ...). Anything built on them needs a version check; 2025 is still to be
 diffed.
+
+### Corridor, quantity, network and sheet pack (PHASES phase 3 + `claude/API_REMAINING_0.27.md` tier 1, 4 Dec 2026) - v0.28
+
+| # | Package | Effort | What it adds |
+|---|---|---|---|
+| 87 | ✅ 0.28 **Corridors and quantities (A)** | M | `corridor_transitions_set`, `corridor_baseline_set`, `corridor_region_edit` match / clear / overrides, `pay_items_set`, `quantity_report`, `section_view_group_set`, `profile_views_stacked_create`, `superelevation_view_create`; reads `get_corridor_transitions`, `get_corridor_regions`, `get_corridor_codes`, `get_pay_items`. |
+| 88 | ✅ 0.28 **Networks and sheets (B)** | M | `profile_view_overrides_set`, `profile_hatch_set`, `label_group_member_set`, `surface_operations_set`; `point_group_create` custom query / groups of groups; `surface_definition_add` point files; reads `get_profile_view_overrides`, `get_label_group`, `get_surface_operations`. |
+
+Not in the API: on / off switches for point group elevation and raw-description overrides.
 
 ### P2 — useful
 

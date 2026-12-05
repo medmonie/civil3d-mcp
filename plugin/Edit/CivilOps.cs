@@ -154,8 +154,31 @@ internal static class CivilOps
         var pg = (CivilDb.PointGroup)c.Tr.GetObject(id, OpenMode.ForWrite);
         if (StrParam(p, "description") is string d) pg.Description = d;
 
+        // A custom query (Civil 3D's query builder text) replaces the standard filters.
+        if (StrParam(p, "custom_query") is { Length: > 0 } cq)
+        {
+            foreach (var k in new[] { "include_all", "include_numbers", "include_raw_descriptions", "include_full_descriptions", "include_names",
+                                      "include_elevations", "exclude_numbers", "exclude_raw_descriptions", "exclude_names", "exclude_elevations", "point_groups" })
+                if (Has(p, k)) throw new ArgumentException($"point_group_create: custom_query replaces the filters; drop '{k}'.");
+            pg.SetQuery(new CivilDb.CustomPointGroupQuery { QueryString = cq });
+            ApplyGroupStyles(c, p, pg);
+            pg.Update();
+            return new { pointGroup = pg.Name, handle = H(id), replaced = existed, points = pg.PointsCount, query = Safe(() => pg.GetQuery().QueryString) };
+        }
         var q = new CivilDb.StandardPointGroupQuery();
         bool any = false;
+        // Groups of groups: include every point of other point groups.
+        if (Has(p, "point_groups"))
+        {
+            var names = StrList(p, "point_groups", 200);
+            var known = new List<string>();
+            foreach (ObjectId g in c.Civ.PointGroups) known.Add(((CivilDb.PointGroup)c.Tr.GetObject(g, OpenMode.ForRead)).Name);
+            var missing = names.Where(n => !known.Any(k => SameName(k, n))).ToList();
+            if (missing.Count > 0) throw new ArgumentException($"point_group_create: point group(s) not found: {string.Join(", ", missing)}.");
+            if (names.Any(n => SameName(n, name))) throw new ArgumentException("point_group_create: a point group cannot include itself.");
+            foreach (var n in names) q.PointGroups.Add(known.First(k => SameName(k, n)));
+            any = true;
+        }
         void Set(string param, Action<string> setter) { if (StrParam(p, param) is { Length: > 0 } v) { setter(v); any = true; } }
         if (BoolParam(p, "include_all") == true) { q.IncludeAllPoints = true; any = true; }
         Set("include_numbers", v => q.IncludeNumbers = v);
@@ -167,16 +190,22 @@ internal static class CivilOps
         Set("exclude_raw_descriptions", v => q.ExcludeRawDescriptions = v);
         Set("exclude_names", v => q.ExcludeNames = v);
         Set("exclude_elevations", v => q.ExcludeElevations = v);
-        if (!any) throw new ArgumentException("point_group_create: give include_all or at least one include_/exclude_ filter (e.g. include_raw_descriptions: \"MH*,IL*\").");
+        if (!any) throw new ArgumentException("point_group_create: give include_all, point_groups, custom_query or at least one include_/exclude_ " +
+                                              "filter (e.g. include_raw_descriptions: \"MH*,IL*\").");
         pg.SetQuery(q);
+        ApplyGroupStyles(c, p, pg);
+        pg.Update();
+        return new { pointGroup = pg.Name, handle = H(id), replaced = existed, points = pg.PointsCount, query = Safe(() => pg.GetQuery().QueryString) };
+    }
+
+    private static void ApplyGroupStyles(EditContext c, JsonElement p, CivilDb.PointGroup pg)
+    {
         if (StrParam(p, "point_style") is string ps) { pg.PointStyleId = Styles.Id(c.Civ.Styles.PointStyles, ps, "point style"); pg.IsPointStyleOverridden = true; }
         if (StrParam(p, "label_style") is string ls)
         {
             pg.PointLabelStyleId = Styles.Id(c.Civ.Styles.LabelStyles.PointLabelStyles.LabelStyles, ls, "point label style");
             pg.IsPointLabelStyleOverridden = true;
         }
-        pg.Update();
-        return new { pointGroup = pg.Name, handle = H(id), replaced = existed, points = pg.PointsCount, query = Safe(() => pg.GetQuery().QueryString) };
     }
 
     private static object DescriptionKeyCreate(EditContext c, JsonElement p)

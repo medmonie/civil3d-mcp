@@ -99,14 +99,14 @@ internal static class ExtraOps
 
     // ---------------------------------------------------------------- corridors
 
-    private static CivilDb.Baseline Baseline(CivilDb.Corridor cor, string? name)
+    internal static CivilDb.Baseline Baseline(CivilDb.Corridor cor, string? name)
     {
         if (name == null) return cor.Baselines[0];
         try { return cor.Baselines[name]; }
         catch { throw new ArgumentException($"Baseline '{name}' not found on corridor '{cor.Name}'. Use list_corridors."); }
     }
 
-    private static CivilDb.BaselineRegion Region(CivilDb.Baseline bl, string name)
+    internal static CivilDb.BaselineRegion Region(CivilDb.Baseline bl, string name)
     {
         try { return bl.BaselineRegions[name]; }
         catch { throw new ArgumentException($"Region '{name}' not found on baseline '{bl.Name}'. Use list_corridors."); }
@@ -181,6 +181,26 @@ internal static class ExtraOps
                 if (DblParam(f, "spirals") is double sp) set.FrequencyAlongSpirals = sp;
                 if (DblParam(f, "profile_curves") is double pc) set.FrequencyAlongProfileCurves = pc;
                 done.Add("frequency");
+            }
+            if (BoolParam(p, "clear_stations") == true) { rg.ClearAdditionalStations(); done.Add("extra stations cleared"); }
+            foreach (double st in Has(p, "remove_overridden") ? NumList(p, "remove_overridden", 1000) : new List<double>())
+            {
+                if (!rg.RemoveOverriddenStation(st))
+                    throw new ArgumentException($"corridor_region_edit: '{rg.Name}' has no overridden station at {st} (get_corridor_regions).");
+                done.Add($"override at {st} removed");
+            }
+            if (StrParam(p, "match_from") is { Length: > 0 } from)
+            {
+                var src = Region(bl, from);
+                if (src.Name == rg.Name) throw new ArgumentException("corridor_region_edit: match_from is the region itself.");
+                var what = Choice(p, "match_option", "all", "all", "assembly_and_target", "frequency") switch
+                {
+                    "assembly_and_target" => CivilDb.RegionMatchType.AssemblyAndTarget,
+                    "frequency" => CivilDb.RegionMatchType.Frequency,
+                    _ => CivilDb.RegionMatchType.All,
+                };
+                rg.Match(src, what);
+                done.Add($"matched {what} from {src.Name}");
             }
             if (DblParam(p, "split_at") is double at)
             {

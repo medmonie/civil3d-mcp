@@ -168,7 +168,7 @@ internal static class TextLabelOps
             var obj = c.Tr.GetObject(IdFromHandle(c.Db, h), OpenMode.ForWrite);
             if (obj is not CivilDb.Label label)
                 throw new ArgumentException($"label_set: {h} ({DxfOrName(obj.ObjectId)}) is not a single Civil 3D label. " +
-                    "Labels placed as a group along an alignment or profile (station labels) are changed through their label set or style.");
+                    "Labels placed as a group along an alignment or profile (station labels) are changed through their label set or style, or one by one with label_group_member_set.");
             var changed = new List<string>();
             // Reset first, so the other parameters apply on top of the reset state.
             switch (reset)
