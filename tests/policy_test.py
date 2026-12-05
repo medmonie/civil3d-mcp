@@ -208,13 +208,27 @@ def sdk_guard() -> None:
             assert exc.code == 2
         else:
             raise AssertionError("an SDK that loses isError was accepted")
-        metadata.version = lambda name: "1.19.0" if name == "mcp" else real(name)
+        metadata.version = lambda name: "1.22.0" if name == "mcp" else real(name)
+        try:
+            server._require_sdk()
+        except SystemExit as exc:
+            assert exc.code == 2
+        else:
+            raise AssertionError("an untested SDK (1.22) was accepted")
+        metadata.version = lambda name: "1.23.0" if name == "mcp" else real(name)
         server._require_sdk()
     finally:
         metadata.version = real
     requirement = (Path(__file__).resolve().parent.parent / "server" / "requirements.txt").read_text(encoding="utf-8")
-    assert "mcp[cli]>=1.19" in requirement, "requirements.txt allows an MCP SDK that reports failed edits as successes"
-    print("SDK guard ok: 1.18 refused, 1.19 accepted, requirements.txt agrees")
+    assert "mcp[cli]>=1.23" in requirement, "requirements.txt allows an MCP SDK older than the oldest tested one"
+    folder = Path(__file__).resolve().parent.parent
+    lock = (folder / "server" / "requirements.lock").read_text(encoding="utf-8")
+    pins = [line for line in lock.splitlines() if line.strip() and not line.startswith("#")]
+    assert pins and all("==" in line for line in pins), "requirements.lock must pin every package with =="
+    assert any(line.startswith("mcp[cli]==") for line in pins), "requirements.lock does not pin the MCP SDK"
+    for script in ("build_package.bat", "setup_server.bat"):
+        assert "requirements.lock" in (folder / script).read_text(encoding="utf-8"), f"{script} does not install from the lock file"
+    print("SDK guard ok: 1.18 and 1.22 refused, 1.23 accepted, requirements.txt agrees, the build installs from the lock file")
 
 
 def remote_guard() -> None:
@@ -231,7 +245,10 @@ def remote_guard() -> None:
                                    ("list_entities", {"path": "D:\\other\\job.dwg", "limit": 5}),
                                    ("sewergems_check", {"manholes_csv": "C:\\x\\m.csv"}),
                                    ("pp_sheets_plan", {"template": "C:\\x\\t.dwt"}),
-                                   ("edit", {"operations": [{"op": "xref_attach", "path": "C:\\x\\a.dwg"}]})):
+                                   ("edit", {"operations": [{"op": "xref_attach", "path": "C:\\x\\a.dwg"}]}),
+                                   ("edit", {"operations": [{"op": "corridor_transitions_set", "corridor": "C", "export_csv": "C:\\x\\t.csv"}]}),
+                                   ("edit", {"operations": [{"op": "pay_items_set", "pay_item_file": {"path": "C:\\x\\p.csv", "categorization": "C:\\x\\c.xml"}}]}),
+                                   ("edit", {"operations": [{"op": "quantity_report", "path": "C:\\x\\r.html", "stylesheet": "C:\\x\\s.xsl"}]})):
                 refused(lambda: server._dispatch(action, params, True, True), "remote client", "policy.json")
             # no file named: the request goes on to the bridge (which is not running here)
             refused(lambda: server._dispatch("list_layers", {"limit": 5}, True, False), "not reachable")
@@ -245,6 +262,12 @@ def remote_guard() -> None:
             refused(lambda: server._dispatch("inspect_file", {"path": "C:\\x\\a.dwg"}, True, False), "not reachable")
         finally:
             server._remote = False
+    # every parameter the plugin opens as a file is one the guard knows (0.28 added four that it did not)
+    import re
+    plugin = Path(__file__).resolve().parent.parent / "plugin"
+    opened = {name for source in plugin.rglob("*.cs")
+              for name in re.findall(r'NeedFullPath\(\s*\w+\s*,\s*"(\w+)"', source.read_text(encoding="utf-8-sig"))}
+    assert opened and opened <= server.FILE_PARAMS, f"file parameters the remote guard does not know: {sorted(opened - server.FILE_PARAMS)}"
     script = str(Path(__file__).resolve().parent.parent / "server" / "server.py")
     done = subprocess.run([sys.executable, script, "--readonly"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     assert done.returncode == 2 and "Unknown option" in done.stderr and done.stdout == "", (done.returncode, done.stderr[:200])

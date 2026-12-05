@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.28.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.28.1 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -98,16 +98,22 @@ allow reads without allowing edits (the CSI MCP servers do the same). The ChatGP
 configuration.
 
 **Tool description size.** The tool description is sent with every message. Since 0.26 it lists each action with
-its required parameters, a count of the optional ones and the start of its summary (about 33 KB, 57 % of the full
+its required parameters, a count of the optional ones and the start of its summary (about 38 KB, 56 % of the full
 list); the client reads the full entry with `help` (topic=name, several comma-separated) or as the MCP resource
 `civil3d://help/<name>` before first use. Set in the server's `env` (Claude Desktop: `"env": {"C3D_MCP_COMPACT": "1"}`
 in the civil3d entry):
 
 | Setting | Description | Size |
 |---|---|---|
-| (none) | required parameters + start of summary | about 33 KB |
-| `C3D_MCP_COMPACT = "1"` | names only | about 7 KB |
-| `C3D_MCP_FULL = "1"` | every summary and parameter description (as up to 0.25) | about 57 KB |
+| (none) | required parameters + start of summary | about 38 KB |
+| `C3D_MCP_COMPACT = "1"` | names only | about 8 KB |
+| `C3D_MCP_FULL = "1"` | every summary and parameter description (as up to 0.25) | about 68 KB |
+
+**Unknown parameters are refused.** A parameter name the action or operation does not have (`colour` for `color`), a
+parameter placed beside `action` instead of inside `params`, and a number or list where text is expected are answered
+with an error that names the accepted parameters. Until 0.28.0 they were ignored and the call reported success without
+them. `C3D_MCP_LENIENT = "1"` in the server's `env` restores the old behaviour for parameter names (not for value
+types, which the add-in checks).
 
 MCP resources: `civil3d://help` (every name by group), `civil3d://help/{topic}`, `civil3d://drawing` (the open drawing,
 as get_drawing_info).
@@ -117,7 +123,8 @@ as get_drawing_info).
 Needs the .NET 10 SDK (it also builds the .NET 8 and .NET Framework 4.8 plugins; their targeting packs are
 downloaded on the first build) and Python 3.10 or newer.
 
-1. One time, double-click **`setup_server.bat`**. It creates `server\.venv` for this PC, installs the requirements
+1. One time, double-click **`setup_server.bat`**. It creates `server\.venv` for this PC, installs the pinned requirements
+   (`server\requirements.lock`)
    and runs the offline smoke test; `setup_result.txt` should end with `ALL OK` and `RESULT=DONE`.
    (A `.venv` copied from another PC never works: it points to that PC's Python. The script moves it aside.)
 2. Close Civil 3D and double-click **`build.bat`**. It builds the plugin for each Civil 3D release it finds and copies
@@ -604,6 +611,7 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
 | Owed live tests (crossing pressure labels, split profile views), in the WaterGEMS test copy | `tests\run_v025_debt.bat` | `tests\results\v025_debt.txt` |
 | #18 block attribute round trip with a real title block (`..\Drawing with title block attribute\*.dwg`, read without opening), live in a new drawing | `tests\run_v025_blocks.bat` | `tests\results\v025_blocks.txt` |
 | Compact tool description (C3D_MCP_COMPACT) and multi-topic help, offline | `python tests\compact_test.py` | console |
+| Parameter names: every name the add-in reads is one the server accepts; unknown names are refused, offline | `python tests\params_test.py` | console |
 | 0.26 tool description levels (standard / compact / full) and MCP resources, offline | `python tests\resources_test.py` | console |
 | 0.26 labels (section / profile / alignment / catchment / segment), #37 sheet index, #47 fit-to-paper PDF, crossing labels, live in a new metric DrawingN | `tests\run_v026.bat` | `tests\results\v026.txt` |
 | 0.27 AutoCAD and style packages (text / label / alignment geometry edits, style_set / style_display_set / label_style_edit / style_transfer, offset / explode / join / mirror / break / extend / polyline / arrays, display, publish_pdf, dimensions, xline / mline / solid, xref clip), live in a new metric DrawingN | `tests\run_v027.bat` | `tests\results\v027.txt` |

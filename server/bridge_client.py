@@ -20,7 +20,8 @@ from typing_extensions import TypedDict
 READ_TIMEOUT = 90.0     # the plugin gives up waiting for a busy Civil 3D after 30 s
 EDIT_TIMEOUT = 630.0    # an edit may wait for the one-time permission dialog (the plugin stops honouring it at 9 min)
 MAX_DISCOVERY_BYTES = 16 * 1024
-MAX_REQUEST_BYTES = 4 * 1024 * 1024
+MAX_REQUEST_BYTES = 4 * 1024 * 1024     # one request line; the plugin's BridgeServer.MaxRequestChars
+MAX_OPERATIONS = 500                    # operations per edit; the plugin's EditEngine.MaxOperations
 MAX_REPLY_BYTES = 32 * 1024 * 1024
 request_cancelled: ContextVar[Event | None] = ContextVar("request_cancelled", default=None)
 

@@ -25,7 +25,9 @@ call :release 2027 net10.0-windows
 if "%FOUND%"=="0" goto fail
 
 echo [2/4] server exe >> "%LOG%"
-server\.venv\Scripts\python -m pip install -r server\requirements.txt pyinstaller >> "%LOG%" 2>&1 || goto fail
+rem Exact versions (server\requirements.lock), so the exe is the same build every time; the versions go into the log.
+server\.venv\Scripts\python -m pip install -r server\requirements.lock >> "%LOG%" 2>&1 || goto fail
+server\.venv\Scripts\python -c "import importlib.metadata as m; print('built with', *(n + ' ' + m.version(n) for n in ('mcp', 'anyio', 'pydantic', 'pyinstaller')))" >> "%LOG%" 2>&1
 server\.venv\Scripts\python -m PyInstaller --onefile --noconfirm --name c3d-mcp-server --collect-all mcp --paths server --hidden-import catalog --hidden-import qa --hidden-import model_compare --hidden-import bridge_client --hidden-import sewergems --hidden-import watergems --hidden-import sheets --hidden-import client_config --hidden-import filepolicy --hidden-import chatgpt_tunnel --hidden-import tomlkit --collect-submodules openpyxl --distpath dist\C3dMcp --workpath dist\_work --specpath dist\_work server\server.py >> "%LOG%" 2>&1 || goto fail
 
 echo [3/4] installer zip >> "%LOG%"

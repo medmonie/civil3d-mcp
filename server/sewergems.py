@@ -25,11 +25,12 @@ from typing import Any
 from uuid import UUID, uuid5
 
 import filepolicy
-from bridge_client import EDIT_TIMEOUT, BridgeError, DrawingTarget, call, drawing_target, edit_request_id
+from bridge_client import (EDIT_TIMEOUT, MAX_OPERATIONS, MAX_REQUEST_BYTES, BridgeError, DrawingTarget, call, drawing_target,
+                           edit_request_id)
 
 INVERT_TOLERANCE = 0.005      # m; level differences below this are rounding, not drops or reversals
 LENGTH_TOLERANCE = 0.05       # m; table length vs plan distance
-MAX_BATCH_OPERATIONS = 500
+MAX_BATCH_OPERATIONS = MAX_OPERATIONS
 
 # --------------------------------------------------------------------------- reading
 
@@ -585,7 +586,7 @@ def _finish_ops(origin: list[float], lines: list[dict[str, Any]], nodes: dict[st
 def _check_batch(batch: dict[str, Any], phase: str) -> None:
     if len(batch["operations"]) > MAX_BATCH_OPERATIONS:
         raise ValueError(f"SewerGEMS {phase} exceeds {MAX_BATCH_OPERATIONS} operations. Split the export.")
-    if len(json.dumps(batch, allow_nan=False)) + 1024 > 4 * 1024 * 1024:
+    if len(json.dumps(batch, allow_nan=False)) + 1024 > MAX_REQUEST_BYTES:
         raise ValueError(f"SewerGEMS {phase} exceeds the bridge request size limit. Split the export.")
 
 
@@ -735,9 +736,12 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
             if (not isinstance(rim, (int, float)) or not isinstance(sump, (int, float)) or
                     abs(rim - node["ground"]) > INVERT_TOLERANCE or abs(sump - node["invert"]) > INVERT_TOLERANCE):
                 mismatches.append(f"{st['name']}: rim {rim} (ground {node['ground']}), sump {sump} (invert {node['invert']})")
-    except (BridgeError, ValueError) as exc:
+    except (BridgeError, ValueError, KeyError, TypeError) as exc:
+        # KeyError / TypeError: a reply without an expected field. The network is in the drawing either way, so the
+        # caller must get this receipt and not a bare exception.
+        error = str(exc) if isinstance(exc, (BridgeError, ValueError)) else f"unexpected reply from Civil 3D ({exc!r})"
         return {"built": False, "network": net, "coreApplied": True, "target": target,
-                "request_id": request_id, "finish": finish, "error": str(exc)}
+                "request_id": request_id, "finish": finish, "error": error}
 
     built = finish.get("applied") is True
     return {

@@ -116,7 +116,7 @@ internal static class TextLabelOps
                         if (ms < 1 || ms > 5) throw new ArgumentException("text_set: mask_scale (border offset factor) is from 1 to 5.");
                         mt.BackgroundScaleFactor = ms; changed.Add("mask scale");
                     }
-                    if (StrParam(p, "mask_color") is string mc && SameName(mc, "background"))
+                    if (TextOrNull(p, "mask_color") is string mc && SameName(mc, "background"))
                     {
                         mt.UseBackgroundColor = true; changed.Add("mask colour");
                     }

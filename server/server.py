@@ -30,7 +30,7 @@ import qa
 import sewergems
 import watergems
 import sheets
-from bridge_client import EDIT_TIMEOUT, BridgeError, DrawingTarget, call, request_cancelled
+from bridge_client import EDIT_TIMEOUT, MAX_OPERATIONS, BridgeError, DrawingTarget, call, request_cancelled
 
 def _help(params: dict[str, Any], *, include_edits: bool) -> dict[str, Any]:
     topic = params.get("topic")
@@ -54,6 +54,8 @@ def _help(params: dict[str, Any], *, include_edits: bool) -> dict[str, Any]:
         }
     except BridgeError as exc:
         data["plugin"] = {"unreachable": str(exc)}
+    except (KeyError, TypeError) as exc:
+        data["plugin"] = {"unreachable": f"the add-in's list_actions reply is not in the expected form ({exc!r}); update the add-in"}
     return data
 
 
@@ -71,12 +73,24 @@ def _write_result(action: str, result: dict[str, Any]) -> dict[str, Any] | CallT
         failed = result.get("built") is False and result.get("pending") is not True and not successful_dry_run
     if not failed:
         return result
-    return CallToolResult(isError=True, structuredContent=result,
-                          content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))])
+    return CallToolResult(isError=True, structuredContent=result, content=[TextContent(type="text", text=_text(result))])
+
+
+def _text(value: Any) -> str:
+    """Compact JSON. FastMCP would write a dict with a 2-space indent: 1.7 times the size for a layer list, 2.3 times
+    for a coordinate list, all of it paid for in the client's context."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _reply(value: Any) -> Any:
+    """What a tool returns: a failure receipt as it is, anything else as compact JSON text."""
+    return value if isinstance(value, CallToolResult) else _text(value)
 
 
 # Parameters that name a file or folder on this PC, in any action or edit operation.
-FILE_PARAMS = frozenset({"path", "file", "folder", "template", "manholes_csv", "outfalls_csv", "conduits_csv", "rename_csv"})
+# tests/policy_test.py compares this with every NeedFullPath(...) name in the plugin sources.
+FILE_PARAMS = frozenset({"path", "file", "folder", "template", "manholes_csv", "outfalls_csv", "conduits_csv", "rename_csv",
+                         "import_csv", "export_csv", "categorization", "stylesheet"})
 _remote = False   # set by --remote: the client is not on this PC (ChatGPT through the tunnel)
 
 
@@ -90,7 +104,7 @@ def _file_params(value: Any, depth: int = 0) -> list[str]:
             found += _file_params(v, depth + 1)
         return found
     if isinstance(value, list):
-        return [k for item in value[:500] for k in _file_params(item, depth + 1)]
+        return [k for item in value[:MAX_OPERATIONS] for k in _file_params(item, depth + 1)]
     return []
 
 
@@ -111,6 +125,61 @@ def _remote_file_guard(name: str, params: dict[str, Any]) -> None:
             '{"allowedRoots": ["D:\\\\Projects"]}. The drawing open in Civil 3D can be read without it.')
 
 
+# Actions computed by this server: name -> (handler taking params, needs a write-enabled tool).
+def _local_handlers() -> dict[str, tuple[Callable[[dict[str, Any]], Any], bool]]:
+    return {
+        "sewergems_import": (sewergems.build, True),
+        "watergems_import": (watergems.build, True),
+        "pp_sheets_create": (sheets.build, True),
+        "band_table_refresh": (sewergems.band_refresh, True),
+        "check_layer_names": (_check_layer_names, False),
+        "check_default_names": (lambda params: qa.check_default_names(params.get("target")), False),
+        "qa_checks": (qa.qa_checks, False),
+        "model_compare": (model_compare.compare, False),
+        "sewergems_check": (sewergems.check, False),
+        "watergems_check": (watergems.check, False),
+        "pp_sheets_plan": (sheets.check, False),
+    }
+
+
+# A check is usually sent the same parameters as its import, so each family accepts the names of all its members.
+_FAMILIES = (("sewergems_check", "sewergems_import", "band_table_refresh"), ("watergems_check", "watergems_import"),
+             ("pp_sheets_plan", "pp_sheets_create"))
+
+
+def _local_params(name: str) -> frozenset[str]:
+    family = next((f for f in _FAMILIES if name in f), (name,))
+    accepted: set[str] = {"target", "request_id", "dry_run"}
+    for member in family:
+        accepted |= catalog.accepted_params(member)
+    module = {"sewergems": sewergems, "watergems": watergems}.get(name.split("_")[0])
+    accepted |= set(getattr(module, "DEFAULTS", {}))        # options the import reads with a default
+    return frozenset(accepted)
+
+
+def _lenient() -> bool:
+    """C3D_MCP_LENIENT=1: unknown parameter names are ignored again, as up to 0.28.0."""
+    return os.environ.get("C3D_MCP_LENIENT", "").strip().lower() in ("1", "true", "yes")
+
+
+def _known_params(what: str, given: dict[str, Any], accepted: frozenset[str]) -> None:
+    if _lenient():
+        return
+    refusal = catalog.unknown_params(what, given, accepted)
+    if refusal:
+        raise ValueError(refusal)
+
+
+def _check_layer_names(params: dict[str, Any]) -> Any:
+    pattern = params.get("pattern")
+    skip_xrefs = params.get("skip_xref_layers", True)
+    if not isinstance(pattern, str):
+        raise ValueError("check_layer_names needs params.pattern as a string.")
+    if type(skip_xrefs) is not bool:
+        raise ValueError("skip_xref_layers must be true or false.")
+    return qa.check_layer_names(pattern, skip_xrefs, params.get("target"))
+
+
 def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allow_edit: bool,
               *, include_edit_help: bool = True) -> Any:
     if params is None:
@@ -123,60 +192,41 @@ def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allo
     if name == "edit":
         if not allow_edit:
             raise ValueError("This tool only reads. Use a write-enabled Civil 3D tool to change the drawing.")
+        _known_params("edit", params, catalog.EDIT_ACTION_PARAMS)
         if type(params.get("dry_run", False)) is not bool:
             raise ValueError("dry_run must be true or false.")
         ops = params.get("operations")
         if not isinstance(ops, list) or not ops:
             raise ValueError("edit needs params.operations: a non-empty list of {op: ..., ...}. See action='help', topic='edit'.")
+        if len(ops) > MAX_OPERATIONS:
+            raise ValueError(f"edit: {len(ops)} operations; the limit is {MAX_OPERATIONS} per call. Send several edits.")
         if not all(isinstance(o, dict) for o in ops):
             raise ValueError("Every item of params.operations must be an object {op: ..., ...}.")
         unknown = sorted({str(o.get("op")) for o in ops} - set(catalog.EDIT_OPS))
         if unknown:
             raise ValueError(f"Unknown edit operation(s): {', '.join(unknown)}. Available: {', '.join(catalog.EDIT_OPS)}")
+        for index, op in enumerate(ops, 1):
+            _known_params(f"operation {index} ({op['op']})", {k: v for k, v in op.items() if k != "op"},
+                          catalog.accepted_params(op["op"]))
         return _write_result(name, call("edit", params, timeout=EDIT_TIMEOUT))
 
-    if name == "sewergems_import":
+    local = _local_handlers().get(name)
+    if local is not None and local[1]:
         if not allow_edit:
-            raise ValueError("SewerGEMS import needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
-        return _write_result(name, sewergems.build(params))
-    if name == "pp_sheets_create":
-        if not allow_edit:
-            raise ValueError("pp_sheets_create needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
-        return _write_result(name, sheets.build(params))
-    if name == "band_table_refresh":
-        if not allow_edit:
-            raise ValueError("band_table_refresh needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
-        return _write_result(name, sewergems.band_refresh(params))
-    if name == "watergems_import":
-        if not allow_edit:
-            raise ValueError("WaterGEMS import needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
-        return _write_result(name, watergems.build(params))
+            raise ValueError(f"{name} needs a write-enabled tool: civil3d, or civil3d_import in split mode.")
+        _known_params(name, params, _local_params(name))
+        return _write_result(name, local[0](params))
 
     if not allow_read:
         raise ValueError("This tool only edits (action='edit'). Use the civil3d_read tool for everything else.")
     if name == "help":
+        _known_params(name, params, catalog.accepted_params(name))
         return _help(params, include_edits=include_edit_help)
-    if name == "check_layer_names":
-        pattern = params.get("pattern")
-        skip_xrefs = params.get("skip_xref_layers", True)
-        if not isinstance(pattern, str):
-            raise ValueError("check_layer_names needs params.pattern as a string.")
-        if type(skip_xrefs) is not bool:
-            raise ValueError("skip_xref_layers must be true or false.")
-        return qa.check_layer_names(pattern, skip_xrefs, params.get("target"))
-    if name == "check_default_names":
-        return qa.check_default_names(params.get("target"))
-    if name == "qa_checks":
-        return qa.qa_checks(params)
-    if name == "model_compare":
-        return model_compare.compare(params)
-    if name == "sewergems_check":
-        return sewergems.check(params)
-    if name == "watergems_check":
-        return watergems.check(params)
-    if name == "pp_sheets_plan":
-        return sheets.check(params)
+    if local is not None:
+        _known_params(name, params, _local_params(name))
+        return local[0](params)
     if name in catalog.READ_ACTIONS:
+        _known_params(name, params, catalog.accepted_params(name))
         return call(name, params)
     if name in catalog.EDIT_OPS:
         raise ValueError(f"'{name}' is an edit operation: call action='edit' with params={{\"operations\": [{{\"op\": \"{name}\", ...}}]}}.")
@@ -228,6 +278,12 @@ async def _off_loop(ctx: Context | None, work: Callable[[], Any]) -> Any:
                 tg.cancel_scope.cancel()
     finally:
         request_cancelled.reset(token)
+    # The client cancelled this call (notifications/cancelled) while the worker ran. The SDK has answered the request
+    # already and skips its own answer only when the handler ends with the cancellation exception. Returning the
+    # result, or the worker's "cancelled" BridgeError, made it answer a second time: "Request already responded to"
+    # ended the whole server. The worker has finished at this point, so nothing is left running; an edit's outcome
+    # stays in Civil 3D's ledger (get_edit_status with the same request_id).
+    await anyio.lowlevel.checkpoint_if_cancelled()
     if error is not None:
         raise error
     return result
@@ -239,36 +295,60 @@ READ_WRITE = ToolAnnotations(title="Civil 3D", readOnlyHint=False, destructiveHi
 def create_server(*, read_only: bool = False, remote: bool = False) -> FastMCP:
     global _remote
     _remote = remote
-    mcp = FastMCP("civil3d")
+    # WARNING: at the default INFO the SDK writes a line per request to stderr, which the client keeps in its log file.
+    mcp = FastMCP("civil3d", log_level="WARNING")
+    # FastMCP (1.x) takes no version, so initialize reported the SDK's version ("1.30.0", or "unknown" in the packaged
+    # exe) as serverInfo.version. The low-level server holds it; skip silently if a later SDK moves the attribute.
+    low_level = getattr(mcp, "_mcp_server", None)
+    if low_level is not None and hasattr(low_level, "version"):
+        low_level.version = __version__
     split = os.environ.get("C3D_MCP_SPLIT", "").strip() in ("1", "true", "yes")
 
     if read_only or split:
         @mcp.tool(name="civil3d_read", description=catalog.tool_description("read"), annotations=READ_ONLY)
         async def civil3d_read(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
-            return await _off_loop(ctx, functools.partial(
-                _dispatch, action, params, allow_read=True, allow_edit=False, include_edit_help=not read_only))
+            return _reply(await _off_loop(ctx, functools.partial(
+                _dispatch, action, params, allow_read=True, allow_edit=False, include_edit_help=not read_only)))
 
     if not read_only and split:
         @mcp.tool(name="civil3d_edit", description=catalog.tool_description("edit"), annotations=READ_WRITE)
         async def civil3d_edit(operations: list[dict[str, Any]], target: DrawingTarget, request_id: str, ctx: Context,
                                dry_run: StrictBool = False) -> Any:
-            return await _off_loop(ctx, functools.partial(
+            return _reply(await _off_loop(ctx, functools.partial(
                 _dispatch, "edit", {"operations": operations, "target": target, "request_id": request_id, "dry_run": dry_run},
-                allow_read=False, allow_edit=True))
+                allow_read=False, allow_edit=True)))
 
         @mcp.tool(name="civil3d_import", description=catalog.tool_description("import"), annotations=READ_WRITE)
         async def civil3d_import(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
             if action not in catalog.IMPORT_ACTIONS:
                 raise ValueError(f"civil3d_import runs {', '.join(sorted(catalog.IMPORT_ACTIONS))} only.")
-            return await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=False, allow_edit=True))
+            return _reply(await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=False, allow_edit=True)))
 
     if not read_only and not split:
         @mcp.tool(name="civil3d", description=catalog.tool_description("all"), annotations=READ_WRITE)
         async def civil3d(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
-            return await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=True, allow_edit=True))
+            return _reply(await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=True, allow_edit=True)))
 
+    _refuse_extra_arguments(mcp)
     _register_resources(mcp, include_edits=not read_only)
     return mcp
+
+
+def _refuse_extra_arguments(mcp: FastMCP) -> None:
+    """Refuse tool arguments beside the declared ones. FastMCP drops them: {"action": "list_pipes", "network_name": "S"}
+    (the parameter beside 'action' instead of inside 'params') ran without the filter, and a 'target' put there was lost,
+    so the read went to whichever drawing was active. Uses the SDK's tool table, which has no public form; if a later
+    SDK changes it the server still starts, with the old lenient behaviour and a line on stderr."""
+    if _lenient():
+        return
+    try:
+        for tool in mcp._tool_manager.list_tools():
+            model = tool.fn_metadata.arg_model
+            model.model_config["extra"] = "forbid"
+            model.model_rebuild(force=True)
+            tool.parameters["additionalProperties"] = False
+    except Exception as exc:  # noqa: BLE001
+        print(f"Civil 3D MCP: extra tool arguments are not refused with this MCP SDK ({exc!r}).", file=sys.stderr)
 
 
 def help_index(*, include_edits: bool) -> dict[str, Any]:
@@ -304,18 +384,20 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
                   description="The drawing open in Civil 3D now: path, units, object counts, drawing target (get_drawing_info).")
     async def drawing_resource() -> str:
         try:
-            info = await anyio.to_thread.run_sync(functools.partial(call, "get_drawing_info", {}))
+            info = await _off_loop(None, functools.partial(call, "get_drawing_info", {}))
         except BridgeError as exc:
             info = {"unreachable": str(exc)}
         return json.dumps(info, ensure_ascii=False)
 
 
-MIN_SDK = (1, 19)
+MIN_SDK = (1, 23)
+__version__ = "0.28.1"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
 
 
 def _require_sdk() -> None:
-    """Refuse to start on an MCP SDK older than 1.19: 1.9 - 1.18 serialise a CallToolResult(isError=True) as plain text
-    with isError=false, so a denied or rolled-back edit would reach the client as a success (audit 0.23 H-1)."""
+    """Refuse to start on an MCP SDK older than the oldest one the suites were run on (1.23). 1.9 - 1.18 serialise a
+    CallToolResult(isError=True) as plain text with isError=false, so a denied or rolled-back edit would reach the client
+    as a success (audit 0.23 H-1); 1.19 - 1.22 are untested, and 1.19.0 does not import with pydantic 2.14 (audit 0.28)."""
     import importlib.metadata as metadata
     try:
         text = metadata.version("mcp")
@@ -326,8 +408,8 @@ def _require_sdk() -> None:
         digits = "".join(ch for ch in piece if ch.isdigit())
         parts.append(int(digits) if digits else 0)
     if tuple(parts) < MIN_SDK:
-        print(f"Civil 3D MCP needs the MCP Python SDK {MIN_SDK[0]}.{MIN_SDK[1]} or later (found {text}): older versions "
-              "report failed edits as successes. Run: pip install -r requirements.txt", file=sys.stderr)
+        print(f"Civil 3D MCP needs the MCP Python SDK {MIN_SDK[0]}.{MIN_SDK[1]} or later (found {text}): older versions are "
+              "untested or report failed edits as successes. Run: pip install -r requirements.lock", file=sys.stderr)
         sys.exit(2)
 
 

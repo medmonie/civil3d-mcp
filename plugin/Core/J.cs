@@ -26,8 +26,31 @@ internal static class J
 
     // ---------------------------------------------------------------- text
 
-    public static string? StrParam(JsonElement p, string name) =>
+    /// <summary>
+    /// An optional text parameter: absent or null -> null; a number, true/false, a list or an object is refused. Until
+    /// 0.28.0 such a value counted as absent, so "layer": 5 drew on the current layer and reported success.
+    /// </summary>
+    public static string? StrParam(JsonElement p, string name)
+    {
+        if (!TryGet(p, name, out var v)) return null;
+        return v.ValueKind == JsonValueKind.String
+            ? v.GetString()
+            : throw new ArgumentException($"'{name}' must be text (got {Kind(v)}).");
+    }
+
+    /// <summary>For the few parameters that take text OR another kind of value (a page number, a colour index): the
+    /// text when it is text, otherwise null so the caller reads it the other way.</summary>
+    public static string? TextOrNull(JsonElement p, string name) =>
         TryGet(p, name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string Kind(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.Number => "a number",
+        JsonValueKind.True or JsonValueKind.False => "true/false",
+        JsonValueKind.Array => "a list",
+        JsonValueKind.Object => "an object",
+        _ => "text",
+    };
 
     public static string NeedStr(JsonElement p, string name) =>
         StrParam(p, name) is { Length: > 0 } s ? s : throw new ArgumentException($"Missing text parameter '{name}'.");
@@ -54,8 +77,14 @@ internal static class J
 
     // ---------------------------------------------------------------- numbers and flags
 
-    public static int IntParam(JsonElement p, string name, int dflt, int min, int max) =>
-        TryGet(p, name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? Math.Clamp(n, min, max) : dflt;
+    /// <summary>An optional whole number for reads (a limit, a count): absent -> dflt, clamped to min..max. A value that is
+    /// not a number is refused; until 0.28.0 "limit": "50" silently meant the default.</summary>
+    public static int IntParam(JsonElement p, string name, int dflt, int min, int max)
+    {
+        if (!TryGet(p, name, out var v)) return dflt;
+        if (v.ValueKind != JsonValueKind.Number) throw new ArgumentException($"'{name}' must be a whole number (got {Kind(v)}).");
+        return v.TryGetInt32(out var n) ? Math.Clamp(n, min, max) : dflt;
+    }
 
     /// <summary>
     /// An optional whole number that an edit WRITES into the drawing (a count, a precision, a colour index): absent ->

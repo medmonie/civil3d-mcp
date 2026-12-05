@@ -1,4 +1,4 @@
-mcp[cli]>=1.19,<2
+mcp[cli]>=1.23,<2
 anyio>=4.5,<5
 openpyxl>=3.1
 pydantic>=2.11,<3

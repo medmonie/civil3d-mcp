@@ -56,6 +56,8 @@ async def stdio_lifecycle() -> None:
         init = await send("initialize", "start", {"protocolVersion": "2025-06-18", "capabilities": {},
                                                    "clientInfo": {"name": "audit", "version": "1"}})
         assert init["result"]["protocolVersion"] == "2025-06-18", init
+        bridge_version = re.search(r'Version = "([\d.]+)"', (ROOT / "plugin" / "BridgeInfo.cs").read_text(encoding="utf-8")).group(1)
+        assert init["result"]["serverInfo"] == {"name": "civil3d", "version": bridge_version}, init["result"]["serverInfo"]
         assert "tools" in init["result"]["capabilities"], init
         await send("notifications/initialized")
         assert (await send("ping", 7))["result"] == {}
@@ -70,6 +72,85 @@ async def stdio_lifecycle() -> None:
             raise
     assert process.returncode == 0
     print("MCP lifecycle and stdout framing verified using raw JSON-RPC")
+
+
+async def cancelled_calls_keep_the_server() -> None:
+    """notifications/cancelled for a running read, edit or resource read must not end the server (audit 0.28 C-1).
+
+    The SDK answers the cancelled request itself; a handler that then returns anything but the cancellation made it
+    answer twice and the whole stdio session died with "Request already responded to".
+    """
+    import socketserver
+    from threading import Thread
+
+    target = {"session_id": str(uuid4()), "drawing_id": str(uuid4())}
+    replied = Event()
+
+    class Slow(socketserver.StreamRequestHandler):
+        def handle(self):
+            request = json.loads(self.rfile.readline())
+            time.sleep(1.5)                       # Civil 3D is busy: the cancellation arrives during this wait
+            result = {"applied": True} if request["method"] == "edit" else {"layers": []}
+            try:
+                self.wfile.write((json.dumps({"id": request["id"], "ok": True, "result": result, "target": target}) + "\n").encode())
+            except OSError:
+                pass                              # an abandoned read has closed its socket
+            replied.set()
+
+    class Bridge(socketserver.ThreadingTCPServer):
+        allow_reuse_address, daemon_threads = True, True
+
+    with tempfile.TemporaryDirectory() as tmp, Bridge(("127.0.0.1", 0), Slow) as bridge:
+        Thread(target=bridge.serve_forever, daemon=True).start()
+        bridge_file = Path(tmp) / "bridge.json"
+        bridge_file.write_text(json.dumps({"port": bridge.server_address[1], "token": "t" * 32,
+                                           "session_id": target["session_id"]}), encoding="utf-8")
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-B", str(SERVER), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env={**os.environ, "C3D_BRIDGE_FILE": str(bridge_file)})
+
+        async def send(message):
+            process.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode("utf-8"))
+            await process.stdin.drain()
+
+        async def answer(request_id):
+            while True:
+                raw = await asyncio.wait_for(process.stdout.readline(), 10)
+                assert raw, "the server stopped (stdout closed) after a cancelled call"
+                reply = json.loads(raw)
+                if reply.get("id") == request_id:
+                    return reply
+
+        try:
+            await send({"id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                     "clientInfo": {"name": "audit", "version": "1"}}})
+            await answer(0)
+            await send({"method": "notifications/initialized"})
+            edit = {"operations": [{"op": "layer_create", "name": "X"}], "target": target, "request_id": str(uuid4())}
+            calls = (("tools/call", {"name": "civil3d", "arguments": {"action": "list_layers"}}),
+                     ("tools/call", {"name": "civil3d", "arguments": {"action": "edit", "params": edit}}),
+                     ("resources/read", {"uri": "civil3d://drawing"}))
+            for number, (method, params) in enumerate(calls, 1):
+                replied.clear()
+                await send({"id": number, "method": method, "params": params})
+                await asyncio.sleep(0.5)
+                await send({"method": "notifications/cancelled", "params": {"requestId": number, "reason": "test"}})
+                assert (await answer(number)).get("error", {}).get("message") == "Request cancelled"
+                assert await asyncio.to_thread(replied.wait, 10), "the stand-in bridge never answered"
+                await asyncio.sleep(0.5)          # the worker returns; the crash, if any, happens here
+                await send({"id": 100 + number, "method": "ping"})
+                assert (await answer(100 + number))["result"] == {}, f"no ping after a cancelled {method}"
+                assert process.returncode is None, f"the server stopped after a cancelled {method}"
+        finally:
+            process.stdin.close()
+            try:
+                await asyncio.wait_for(process.wait(), 10)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+                raise
+        assert process.returncode == 0, process.returncode
+    print("cancelled read, edit and resource read: one answer each, the server keeps running")
 
 
 async def cancellation_barrier() -> None:
@@ -318,6 +399,7 @@ if __name__ == "__main__":
     stream.recv.side_effect = [b"first", b"second", b"third\ntrailing"]
     assert _read_reply(stream, 1, abandon_on_cancel=False) == b"firstsecondthird\n"
     asyncio.run(stdio_lifecycle())
+    asyncio.run(cancelled_calls_keep_the_server())
     anyio.run(cancellation_barrier)
     with_fake(single_tool)
     with_fake(declined, FAKE_EDIT="decline")
@@ -325,7 +407,7 @@ if __name__ == "__main__":
     with_fake(read_only)
     # Offline feature and integration checks (each prints its own result).
     for script in ("sewergems_test.py", "watergems_test.py", "sheets_test.py", "policy_test.py",
-                   "model_compare_test.py", "compact_test.py", "client_config_test.py", "resources_test.py"):
+                   "model_compare_test.py", "compact_test.py", "client_config_test.py", "resources_test.py", "params_test.py"):
         run = subprocess.run([sys.executable, str(ROOT / "tests" / script)], capture_output=True, text=True)
         assert run.returncode == 0, run.stdout + run.stderr
         print(f"{script}: ok")

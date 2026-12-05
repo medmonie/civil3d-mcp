@@ -16,7 +16,7 @@ if not exist server\.venv\Scripts\python.exe (
   where py >nul 2>&1 && (py -3 -m venv server\.venv >> "%LOG%" 2>&1) || (python -m venv server\.venv >> "%LOG%" 2>&1)
 )
 server\.venv\Scripts\python.exe --version >> "%LOG%" 2>&1 || (echo RESULT=NO_PYTHON >> "%LOG%" & exit /b 1)
-server\.venv\Scripts\python.exe -m pip install -r server\requirements.txt >> "%LOG%" 2>&1 || (echo RESULT=PIP_FAILED >> "%LOG%" & exit /b 1)
+server\.venv\Scripts\python.exe -m pip install -r server\requirements.lock >> "%LOG%" 2>&1 || (echo RESULT=PIP_FAILED >> "%LOG%" & exit /b 1)
 echo ---- smoke test >> "%LOG%"
 if not exist tests\results mkdir tests\results
 server\.venv\Scripts\python.exe tests\smoke_test.py >> "%LOG%" 2>&1

@@ -359,7 +359,7 @@ internal static class CadOps
 
         if (ext == ".pdf")
         {
-            string page = StrParam(p, "page") ?? (Has(p, "page") ? Text(p.GetProperty("page")) : "1");
+            string page = TextOrNull(p, "page") ?? (Has(p, "page") ? Text(p.GetProperty("page")) : "1");
             string key = UnderlayDefinition.GetDictionaryKey(typeof(PdfDefinition));
             ObjectId dictId;
             if (nod.Contains(key)) dictId = nod.GetAt(key);

@@ -16,8 +16,11 @@ namespace C3dMcpBridge;
 /// refuses all file access (fail closed) rather than silently allowing everything. The MCP server applies the same
 /// file to the workbooks it reads (server/filepolicy.py).
 ///
-/// Not covered: a junction or symbolic link inside an allowed root that points outside it. Paths are compared as
-/// written after normalisation, not resolved to their final target.
+/// 8.3 short names (C:\PROGRA~1, C3DMCP~1) are expanded before the comparison, so a short name cannot step around the
+/// bridge folder or a protected folder.
+///
+/// Not covered: a junction or symbolic link inside an allowed root that points outside it. Apart from short names,
+/// paths are compared as written after normalisation, not resolved to their final target.
 /// </summary>
 internal static class FilePolicy
 {
@@ -66,6 +69,7 @@ internal static class FilePolicy
         // .NET Framework maps reserved names (CON, NUL, COM1 ...) to \\.\ here.
         if (IsDevicePath(full)) throw new ArgumentException($"{op}: '{path}' names a device, not a file.");
         if (full.IndexOf(':', 2) >= 0) throw new ArgumentException($"{op}: alternate data streams are not accepted.");
+        full = LongForm(full);
 
         if (Under(full, BridgeInfo.DataFolder))
             throw new InvalidOperationException($"{op}: the bridge's own folder is not available to MCP clients.");
@@ -97,13 +101,49 @@ internal static class FilePolicy
     {
         if (string.IsNullOrEmpty(folder)) return false;
         string root;
-        try { root = Path.GetFullPath(folder).TrimEnd('\\', '/'); }
+        try { root = LongForm(Path.GetFullPath(folder)).TrimEnd('\\', '/'); }
         catch { return false; }
         if (root.Length == 0) return false;
         if (path.Length == root.Length) return string.Equals(path, root, StringComparison.OrdinalIgnoreCase);
         return path.Length > root.Length
                && path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
                && (path[root.Length] == '\\' || path[root.Length] == '/');
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetLongPathName(string shortPath, System.Text.StringBuilder longPath, uint size);
+
+    /// <summary>
+    /// 'full' with 8.3 short names replaced by the real names. Windows expands only what exists, so the longest
+    /// existing part is expanded and the rest (a file about to be written) is put back. A path without '~' is returned
+    /// as it is; if Windows cannot expand it the path is compared as written, as before.
+    /// </summary>
+    private static string LongForm(string full)
+    {
+        if (full.IndexOf('~') < 0) return full;
+        try
+        {
+            string head = full, tail = "";
+            while (!Directory.Exists(head) && !File.Exists(head))
+            {
+                string? parent = Path.GetDirectoryName(head);
+                if (string.IsNullOrEmpty(parent)) return full;
+                string leaf = Path.GetFileName(head);
+                tail = tail.Length == 0 ? leaf : Path.Combine(leaf, tail);
+                head = parent!;
+            }
+            var buffer = new System.Text.StringBuilder(1024);
+            uint length = GetLongPathName(head, buffer, (uint)buffer.Capacity);
+            if (length > buffer.Capacity)
+            {
+                buffer = new System.Text.StringBuilder((int)length + 1);
+                length = GetLongPathName(head, buffer, (uint)buffer.Capacity);
+            }
+            if (length == 0 || length > buffer.Capacity) return full;
+            string expanded = buffer.ToString();
+            return tail.Length == 0 ? expanded : Path.Combine(expanded, tail);
+        }
+        catch { return full; }
     }
 
     private static IEnumerable<string> ProtectedForWriting()

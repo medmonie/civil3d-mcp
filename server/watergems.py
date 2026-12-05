@@ -30,9 +30,9 @@ from typing import Any
 from uuid import UUID, uuid5
 
 import filepolicy
-from bridge_client import EDIT_TIMEOUT, BridgeError, call, drawing_target, edit_request_id
+from bridge_client import EDIT_TIMEOUT, MAX_OPERATIONS, BridgeError, call, drawing_target, edit_request_id
 
-MAX_BATCH_OPERATIONS = 500
+MAX_BATCH_OPERATIONS = MAX_OPERATIONS
 # Build assumptions. Each one is a parameter of the import (see DEFAULTS); these are only the defaults.
 END_CLEARANCE = 2.0          # m; a valve or tap is kept this far from a pipe end or another valve/tap
 STAND_IN_OD = 1.15           # outside diameter / DN allowance for a stand-in pipe (ductile iron DN150 is 170 mm)

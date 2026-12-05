@@ -882,7 +882,8 @@ EDIT_GROUPS: dict[str, Group] = {
                                                "start_station?, end_station?, type?: linear | bay_taper | cubic_in | cubic_out | parabolic_in | "
                                                "parabolic_out | reverse_parabolic}]}]",
                                       "remove?": "[set name]", "replace?": "drop the existing sets first", "import_csv?": "full path",
-                                      "export_csv?": "full path .csv", "rebuild?": "default true"}),
+                                      "export_csv?": "full path .csv, written after the commit", "overwrite?": "replace an existing export_csv file",
+                                      "rebuild?": "default true"}),
         "corridor_baseline_set": ("Make a corridor baseline follow a grading feature line (plan and elevations).",
                                   {"corridor": "", "baseline?": "default: first", "feature_line": "handle", "rebuild?": "default true"}),
         "pay_items_set": ("Quantity take-off: open a pay item file, attach / remove pay item ids on objects, set pay items of "
@@ -892,7 +893,8 @@ EDIT_GROUPS: dict[str, Group] = {
                            "corridor_codes?": "[{corridor, code, pay_items: [id]}] (replaces that code's list; ids must exist in the open pay item file)"}),
         "quantity_report": ("Material quantity report of a sample line group's material list, written through an XSL stylesheet.",
                             {"alignment": "", "group": "sample line group", "material_list?": "default: the first",
-                             "path": "full output path (e.g. .html)", "stylesheet": "full path of an .xsl"}),
+                             "path": "full output path (.html, .htm, .xml, .txt or .csv), written after the commit", "stylesheet": "full path of an .xsl",
+                             "overwrite?": "replace an existing report"}),
         "section_view_group_set": ("Section view groups: create one, set its group plot style, section label sets per source, update the "
                                    "layout after sample lines changed.",
                                    {"alignment": "", "group": "sample line group", "create_at?": "[x,y] make a new group of every sample line there (section_views_create places single views)",
@@ -1226,6 +1228,67 @@ def _flatten(groups: dict[str, Group]) -> Group:
 
 READ_ACTIONS: Group = _flatten(READ_GROUPS)
 EDIT_OPS: Group = _flatten(EDIT_GROUPS)
+
+# --------------------------------------------------------------------------- parameter names a request may carry
+#
+# The server refuses a parameter name it does not know (audit 0.28 M-1): a misspelt optional parameter ("colour" for
+# "color") used to be dropped without a word, and the operation reported success without it. A name is known when the
+# catalogue entry lists it or when it is in UNADVERTISED_PARAMS: names the plugin reads but the catalogue does not
+# advertise (the source tags the imports put on what they draw, a few legacy or internal options).
+# tests/params_test.py derives the same sets from the plugin sources and fails when the two disagree.
+
+_TAGS = {"source", "source_id", "run"}     # provenance tags (see source_tag_set), accepted where the plugin reads them
+_TAGGED = ("draw_arc", "draw_block", "draw_circle", "draw_dimension", "draw_ellipse", "draw_field_text", "draw_hatch",
+           "draw_leader", "draw_line", "draw_mline", "draw_mtext", "draw_point", "draw_polyline", "draw_solid", "draw_spline",
+           "draw_table", "draw_text", "draw_wipeout", "draw_xline", "network_table", "sheet_index_table", "title_block_insert",
+           "underlay_attach", "viewport_create", "xref_attach")
+UNADVERTISED_PARAMS: dict[str, set[str]] = {op: set(_TAGS) for op in _TAGGED}
+for _name, _extra in {
+    "alignment_connected_create": {"spiral_type"},
+    "block_define": {"layer"},
+    "block_import": {"block"},
+    "diagnose_save": {"filer"},
+    "feature_line_edit": {"name"},
+    "get_feature_line": {"name"},
+    "pressure_part_set": {"family", "inner_diameter", "parts_list", "size_index"},
+    "pressure_pipe_run": {"family", "inner_diameter", "size_index"},
+    "sheet_index_table": {"color"},
+    "title_block_insert": {"as_block", "blocks", "color"},
+    "viewport_create": {"color", "thaw_layers"},
+    "xref_attach": {"color"},
+    "xref_clip": {"inverted"},          # read only to refuse it with the reason
+    "xref_detach": {"insert"},
+    "xref_reload": {"insert"},
+}.items():
+    UNADVERTISED_PARAMS.setdefault(_name, set()).update(_extra)
+
+EDIT_ACTION_PARAMS = frozenset({"operations", "target", "request_id", "dry_run", "workflow"})
+
+
+def accepted_params(name: str) -> frozenset[str]:
+    """Every parameter name a read action or an edit operation may carry (without the '?' of optional ones)."""
+    if name in EDIT_OPS:
+        listed = EDIT_OPS[name][1]
+    elif name in READ_ACTIONS:
+        listed = {**READ_ACTIONS[name][1], "target": ""}
+    else:
+        listed = LOCAL_ACTIONS[name][1]
+    return frozenset(key.rstrip("?") for key in listed) | frozenset(UNADVERTISED_PARAMS.get(name, ()))
+
+
+def unknown_params(what: str, given, accepted) -> str | None:
+    """The refusal for parameter names that are not accepted, with the nearest accepted name for each; None when all are."""
+    import difflib
+    unknown = sorted(str(key) for key in given if key not in accepted)
+    if not unknown:
+        return None
+    parts = []
+    for key in unknown:
+        near = difflib.get_close_matches(key, sorted(accepted), n=1, cutoff=0.6)
+        parts.append(f"'{key}'" + (f" (did you mean '{near[0]}'?)" if near else ""))
+    return (f"{what}: unknown parameter{'s' if len(unknown) > 1 else ''} {', '.join(parts)}. "
+            f"It accepts: {', '.join(sorted(accepted)) or 'no parameters'}.")
+
 
 # --------------------------------------------------------------------------- rendering
 

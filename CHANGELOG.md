@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.28.1 (audit of 0.28.0, `docs/AUDIT_0.28.md`)
+
+Server (offline suite ALL OK on the locked versions, on the newest allowed ones and on MCP SDK 1.23.3):
+- **Server stopped when a client cancelled a call.** `notifications/cancelled` for a running read, edit or
+  `civil3d://drawing` read ended the whole server ("Request already responded to", exit code 1): the SDK had answered
+  the cancelled request and the handler then returned a result or an ordinary error. The handler now ends with the
+  cancellation once its worker has finished. An edit that was already in Civil 3D still completes there; its outcome is
+  in the ledger (`get_edit_status`). New raw-stdio test in `tests/smoke_test.py`.
+- **Unknown parameter names are refused** instead of ignored: in an action's `params`, in an edit operation
+  (`colour` for `color` used to report success without the colour), in the edit action itself, and beside `action`
+  on the tool. The error names the nearest accepted parameter and the accepted list. Accepted names are the catalogue
+  entry plus `catalog.UNADVERTISED_PARAMS` (names the add-in reads but the catalogue does not advertise);
+  `tests/params_test.py` derives them from the plugin sources. `C3D_MCP_LENIENT=1` restores the old behaviour.
+- Replies are compact JSON (no indent): 40 to 57 % smaller in the client's context.
+- `server/requirements.lock`: the exact versions of the tested build; `build_package.bat` and `setup_server.bat`
+  install from it and the build log names the SDK versions. Oldest accepted MCP SDK is now 1.23 (1.19.0 does not
+  import with pydantic 2.14).
+- `initialize` reports the release as `serverInfo.version` (it was the SDK's version); the SDK's per-request INFO
+  log on stderr is off; a plugin reply without an expected field no longer loses the import's receipt.
+- Remote file guard: `import_csv`, `export_csv`, `categorization`, `stylesheet` (0.28) added to the file parameters;
+  `tests/policy_test.py` compares the list with the plugin sources.
+- Clean-up: one table of local actions in `_dispatch`; `MAX_OPERATIONS` / `MAX_REQUEST_BYTES` in one place.
+
+Plugin (type-check 2025 / 2027 clean, 2024 only the known `SwapPartSize` error; laptop `build.bat` 0 errors). Live on
+Civil 3D 2027, 5 Dec 2026: `run_v028.bat` 95 / 95 (the two exports now written after the commit), `run_v027.bat`
+130 / 130, `run_sewergems.bat` ALL PASS, `run_watergems.bat` ALL PASS, `run_pp_sheets.bat` ALL PASS after the
+`sheets.py` fix below; audit L-7 settled by `tests\run_payitem_dryrun.bat`: a pay item id added in a dry run is not
+kept, and the open pay item file stays as it was.
+- `corridor_transitions_set` (`export_csv`) and `quantity_report` wrote their file inside the transaction: also on a
+  dry run and when the batch rolled back, and over an existing file. Both now write after the commit and need
+  `overwrite: true` to replace a file; `quantity_report` accepts report formats only (.html, .htm, .xml, .txt, .csv), so
+  it can no longer replace a drawing or a workbook. Its receipt no longer has `bytes`.
+- A text parameter given as a number, true/false, a list or an object is refused (`'layer' must be text`); it used
+  to count as absent. The same for whole-number read parameters such as `limit`. `page`, `hatch_type` and
+  `mask_color`, which take text or a number, are unchanged.
+- `corridor_transitions_set` with `replace: true` alone drops the sets (it was refused after doing so).
+- File policy: 8.3 short names are expanded before a path is compared with the bridge and protected folders.
+- One busy message for the edit engine and the ledger.
+
+Plan and profile sheets (found by the live run, not by the audit):
+- `pp_sheets_create` left the template's sheet label ("PLAN/PROFILE ( 01 / 05 )") on every sheet when the copied
+  label's insertion point moved more than 5 mm from the template's (right-aligned text measured with another font
+  set: 8.4 mm in this profile). A text that is the only one with that layer and content on the sheet is now matched
+  wherever it sits; several equal texts are still told apart by position.
+
 ## 0.28.0
 
 Corridor and quantity pack (PHASES phase 3) and the network and sheet items of `claude/API_REMAINING_0.27.md` tier 1.

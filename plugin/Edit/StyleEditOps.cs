@@ -150,7 +150,7 @@ internal static class StyleEditOps
                 break;
             case CivilStyles.HatchDisplayStyle h:
                 if (DisplayKeys.Any(k => Has(s, k))) throw new ArgumentException("style_display_set: visible / color / layer belong to part \"display\"; a hatch component takes pattern, angle_deg, scale, spacing, hatch_type.");
-                if (StrParam(s, "hatch_type") is string)
+                if (TextOrNull(s, "hatch_type") is string)
                 {
                     h.HatchType = (CivilStyles.HatchType)PropValues.To(typeof(CivilStyles.HatchType), s.GetProperty("hatch_type"), "hatch_type")!;
                     changed.Add("hatch type");

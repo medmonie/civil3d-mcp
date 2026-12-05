@@ -32,7 +32,7 @@ internal static class DocumentOps
     }
 
     /// <summary>A file about to be written: its folder must exist, and an existing file needs overwrite: true.</summary>
-    private static void CheckWritable(JsonElement p, string op, string target)
+    internal static void CheckWritable(JsonElement p, string op, string target)
     {
         if (!Directory.Exists(Path.GetDirectoryName(target))) throw new ArgumentException($"{op}: folder not found: {Path.GetDirectoryName(target)}");
         if (File.Exists(target) && !(BoolParam(p, "overwrite") ?? false))

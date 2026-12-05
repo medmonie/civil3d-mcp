@@ -307,9 +307,14 @@ def _sheet_content(t, s, target, unit_mm, notes_out):
             # justified text gets its insertion point recomputed when copied: match layer and content, then nearest
             same = [e for e in ents if e["type"] == sample["type"] and e["layer"] == sample["layer"]
                     and (e.get("geometry") or {}).get("text") == g.get("text")]
+            if not same:
+                return []
             at = g.get("at") or [0, 0]
-            return sorted(same, key=lambda e: abs(e["geometry"]["at"][0] - at[0]) + abs(e["geometry"]["at"][1] - at[1]))[:1] \
-                if same and _near(min(same, key=lambda e: abs(e["geometry"]["at"][0] - at[0]) + abs(e["geometry"]["at"][1] - at[1]))["geometry"]["at"], at, 5.0) else []
+            nearest = min(same, key=lambda e: abs(e["geometry"]["at"][0] - at[0]) + abs(e["geometry"]["at"][1] - at[1]))
+            # The insertion point of justified text depends on how the font measures it, which can differ between the
+            # template read from disk and the copied layout (seen: 8.4 mm on a right-aligned sheet label). One text
+            # with the same layer and content on the sheet is that text wherever it sits.
+            return [nearest] if _near(nearest["geometry"]["at"], at, 5.0) or len(same) == 1 else []
         at = g.get("at") or (g.get("vertices") or [[None, None]])[0]
         return [e for e in ents if e["type"] == sample["type"] and e["layer"] == sample["layer"]
                 and at[0] is not None and _near((e.get("geometry") or {}).get("at") or ((e.get("geometry") or {}).get("vertices") or [[1e99, 1e99]])[0], at, 0.01)]

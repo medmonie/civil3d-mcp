@@ -10,9 +10,6 @@ internal sealed class EditBusyException(string message) : InvalidOperationExcept
 /// </summary>
 internal static class EditEngine
 {
-    private const string BusyText = "Another MCP edit is still running in Civil 3D (or waiting for the permission dialog). " +
-                                    "Nothing was changed; send this edit again with the same request_id when it finishes.";
-
     private const int MaxOperations = 500;
 
     private static readonly Dictionary<string, Func<EditContext, JsonElement, object>> Ops = new(StringComparer.OrdinalIgnoreCase);
@@ -67,7 +64,7 @@ internal static class EditEngine
 
     public static object Run(JsonElement p)
     {
-        if (_running) throw new EditBusyException(BusyText);
+        if (_running) throw new EditBusyException(EditRequests.BusyMessage);
         _running = true;
         try { return RunExclusive(p); }
         finally { _running = false; }

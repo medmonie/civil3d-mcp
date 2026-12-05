@@ -63,6 +63,8 @@ internal static class CorridorQtoOps
             var keep = replace ? new List<CivilDb.CorridorTransitionSet>()
                                : current.Where(s => !removeNames.Any(n => SameName(s.Name, n))).ToList();
             foreach (var r in removeNames) done.Add("removed set " + r);
+            // 'replace' alone (drop every set) did its work and was then refused as "give sets, remove, ...".
+            if (replace && current.Count > 0) done.Add($"dropped {current.Count} existing set(s)");
             foreach (var s in newSets)
             {
                 string name = NeedStr(s, "name");
@@ -110,15 +112,29 @@ internal static class CorridorQtoOps
             bl.SetTransitions(keep);
         }
 
+        bool changed = done.Count > 0;
         if (Has(p, "export_csv"))
         {
             string path = NeedFullPath(p, "export_csv", op, write: true);
             if (!path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"{op}: export_csv must end in .csv.");
-            bl.ExportTransitions(path);
-            done.Add("exported to " + path);
+            DocumentOps.CheckWritable(p, op, path);   // the folder exists; an existing file needs overwrite: true
+            // Written after the commit, like points_export: a dry run or a batch that rolls back must leave no file (the
+            // receipt says "nothing was changed"), and the file then holds the transitions the drawing ends up with.
+            var corId = cor.ObjectId;
+            string baseline = bl.Name;
+            var db = c.Db;
+            c.AfterCommit.Add(() =>
+            {
+                using var tr = db.TransactionManager.StartTransaction();
+                var again = (CivilDb.Corridor)tr.GetObject(corId, OpenMode.ForRead);
+                ExtraOps.Baseline(again, baseline).ExportTransitions(path);
+                tr.Commit();
+                if (!File.Exists(path)) throw new InvalidOperationException($"{op}: Civil 3D wrote no file to {path}.");
+            });
+            done.Add("export to " + path + " (written after the edit commits)");
         }
         if (done.Count == 0) throw new ArgumentException($"{op}: give sets, remove, replace, import_csv and / or export_csv.");
-        if ((BoolParam(p, "rebuild") ?? true) && done.Any(d => !d.StartsWith("exported"))) Rebuild(c, cor);
+        if ((BoolParam(p, "rebuild") ?? true) && changed) Rebuild(c, cor);
         var now = (bl.getTransitions() ?? new List<CivilDb.CorridorTransitionSet>())
             .Select(s => new { name = s.Name, subassembly = s.SubassemblyName, transitions = s.TransitionCount }).ToList();
         return new { corridor = cor.Name, baseline = bl.Name, done, transitionSets = now };
@@ -234,6 +250,8 @@ internal static class CorridorQtoOps
 
     // ---------------------------------------------------------------- material quantity report
 
+    private static readonly string[] ReportExtensions = { ".html", ".htm", ".xml", ".txt", ".csv" };
+
     private static object QuantityReport(EditContext c, JsonElement p)
     {
         const string op = "quantity_report";
@@ -248,12 +266,22 @@ internal static class CorridorQtoOps
         var hit = names.FirstOrDefault(n => SameName(n, list))
                   ?? throw new ArgumentException($"{op}: '{g.Name}' has no material list '{list}'. Its lists: {string.Join(", ", names)}.");
         string path = NeedFullPath(p, "path", op, write: true);
+        // A report is text shaped by the stylesheet: only report formats, so it can never replace a drawing or a workbook.
+        if (!ReportExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException($"{op}: the report must end in {string.Join(", ", ReportExtensions)}.");
+        DocumentOps.CheckWritable(p, op, path);   // the folder exists; an existing file needs overwrite: true
         string sheet = NeedFullPath(p, "stylesheet", op);
         if (!File.Exists(sheet) || !sheet.EndsWith(".xsl", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"{op}: stylesheet must be an existing .xsl file (Civil 3D's are under ...\\Data\\Reports\\xsl or the QTO folder): {sheet}");
-        CivilDb.SampleLineGroup.ReportQuantities(g.ObjectId, hit, path, sheet);
-        if (!File.Exists(path)) throw new ArgumentException($"{op}: Civil 3D wrote no report to {path}. Check the stylesheet and that the material list has been computed.");
-        return new { alignment = al.Name, group = g.Name, materialList = hit, report = path, bytes = new FileInfo(path).Length };
+        // Written after the commit, like points_export: a dry run or a batch that rolls back must leave no file.
+        var groupId = g.ObjectId;
+        c.AfterCommit.Add(() =>
+        {
+            CivilDb.SampleLineGroup.ReportQuantities(groupId, hit, path, sheet);
+            if (!File.Exists(path))
+                throw new InvalidOperationException($"{op}: Civil 3D wrote no report to {path}. Check the stylesheet and that the material list has been computed.");
+        });
+        return new { alignment = al.Name, group = g.Name, materialList = hit, report = path, note = "Written after the edit commits." };
     }
 
     // ---------------------------------------------------------------- section view groups
