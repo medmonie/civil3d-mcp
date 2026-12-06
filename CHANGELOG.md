@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
 
 - **Assembly styles.** `list_styles`, `get_style`, `style_set` and `style_display_set` take kind `assembly`;
   `assembly_create` takes `style?` and `code_set_style?` (looked up before anything is created, so an unknown name
@@ -45,6 +45,10 @@
   assembly, unknown style refused with nothing created, the 14 alignment label kinds listed, dragged state and leader
   set on a major station label style and read back, a point label style too, a dragged station label reports
   `dragged`); regression `run_v027.bat` 130 / 130; laptop build 0 errors (2024, 2025, 2027).
+- Live, Civil 3D 2027 (6 Dec 2026), point table styles for the road department: `list_styles table_point` lists
+  "PNEZD format" and "Latitude and Longitude"; `style_copy` to "PNEZD RD-01", then `style_set` of `title` and
+  `title_unformatted` to "RD-01", both read back. Creating a point table is not in the Civil 3D .NET API.
+  Package build (`build_package.bat`) RESULT=OK.
 
 ## 0.28.3
 
