@@ -569,7 +569,7 @@ server/                     the MCP server (Python)
   model_compare.py          SewerGEMS / WaterGEMS export vs the drawing (by import tag)
   sewergems.py, watergems.py, sheets.py   imports, band table refresh, plan & profile sheets
 tests/                      smoke_test.py (no Civil 3D), live_read.py, live_edit.py, fake_bridge.py, *.bat launchers
-tools/                      gen_docs.py (docs/ACTIONS.md), typecheck/ (compile without deploying), apitool/ (API signatures)
+tools/                      gen_docs.py (docs/ACTIONS.md), gen_param_kinds.py (server/param_kinds.py), typecheck/ (compile without deploying), apitool/ (API signatures)
 package/, build_package.bat the installer zip and the source zip
 refs/YYYY/                  (git-ignored) Civil 3D reference DLLs for building a release not installed here
 plugin/prebuilt/YYYY/       (git-ignored) last DLLs built per release, used by build_package.bat as a fallback
@@ -589,7 +589,8 @@ is predictable: `list_pressure_pipes` is in `Read/PressureRead.cs`, `pressure_ad
    - Read parameters with `J` (`NeedStr`, `DblParam`, `PtList`, `Choice`, ...): they validate and produce the error text.
    - Throw `ArgumentException` for an invalid request. The MCP client receives the exception message.
 2. **Catalogue.** Add the entry to the same group in `server/catalog.py`.
-3. **Check.** `python tools/gen_docs.py`, then `tests\run_smoke_test.bat`. The test fails if the plugin and the catalogue
+3. **Check.** `python tools/gen_param_kinds.py` (parameter kinds for `help`, read from the plugin sources),
+   `python tools/gen_docs.py`, then `tests\run_smoke_test.bat`. The test fails if the plugin and the catalogue
    disagree, if the version numbers differ, or if `docs/ACTIONS.md` is stale.
 
 ### Build and test

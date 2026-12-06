@@ -29,8 +29,18 @@ DECLARATION = re.compile(r"(?:static|public|internal|private)\s+[\w<>\[\]?,.() ]
 
 def _body(text: str, start: int, brace: bool) -> str:
     if not brace:
-        end = text.find(";\n", start)
-        return text[start:end if end > 0 else start + 600]
+        # expression body: up to the ';' that closes it (a lambda's braces and calls' parentheses may hold others)
+        depth, i = 0, start
+        while i < len(text):
+            ch = text[i]
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                depth -= 1
+            elif ch == ";" and depth <= 0:
+                break
+            i += 1
+        return text[start:i]
     depth, i = 1, start
     while depth and i < len(text):
         depth += (text[i] == "{") - (text[i] == "}")

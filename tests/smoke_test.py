@@ -367,6 +367,8 @@ def static_checks() -> None:
     for needle in (f"Version {short}", f"{len(catalog.READ_ACTIONS)} read actions", f"{len(catalog.EDIT_OPS)} edit operations"):
         assert needle in readme, f"README.md does not say '{needle}'"
     # the generated action reference must be current
+    kinds = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "gen_param_kinds.py"), "--check"], capture_output=True, text=True)
+    assert kinds.returncode == 0, "server/param_kinds.py is not current: run python tools/gen_param_kinds.py\n" + kinds.stdout + kinds.stderr
     docs = subprocess.run([sys.executable, str(ROOT / "tools" / "gen_docs.py"), "--check"], capture_output=True, text=True)
     assert docs.returncode == 0, docs.stderr or docs.stdout
     print(f"static checks ok: version {version}, catalogue matches the plugin sources, docs/ACTIONS.md is current")

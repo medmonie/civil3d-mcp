@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **`help` gives every parameter a description.** 554 of the 1,638 parameters in the catalogue had none (`help` for
+  `pressure_pipe_run` returned `"network": ""`, `"size": ""`); with the index description (0.28.2) help is the only
+  place a client learns a parameter. An empty description is now filled with what the add-in reads: text, number,
+  true or false, a point, a list, the allowed words of a choice, a whole-number range, or what the name must refer to
+  ("name of an existing alignment", "name of an existing surface style (default: 'Standard', else the first; see
+  list_styles)", "handle of an object ..."). The kinds come from the plugin sources (`tools/gen_param_kinds.py` writes
+  `server/param_kinds.py`; the smoke test fails when it is out of date); 45 parameters the generator cannot classify
+  are written by hand in `catalog.PARAM_NOTES`. `docs/ACTIONS.md` shows them too. Descriptions written in the
+  catalogue are unchanged, and so are the tool description sizes.
+- `network_interference` accepts `clearance` again, the earlier name of `within`: the add-in still reads it, but since
+  0.28.1 the server refused it as unknown. Found by making the source analysis of `tests/params_test.py` read
+  expression-bodied handlers in full.
+- Server only; the add-in is unchanged. Live check on 0.28.2 (Civil 3D 2027, Drawing1): `ping` reports 0.28.2; help by
+  name, by group title and mixed; an unknown read parameter, an unknown operation parameter, `"limit": "5"` and
+  `"layer": 5` are each refused with the reason; a line drawn and erased through `edit`.
+
 ## 0.28.2
 
 - **The tool description is an index by default: about 13 KB instead of 38 KB** (65 % less in every message). Each

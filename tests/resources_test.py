@@ -60,6 +60,22 @@ split_edit = catalog.tool_description("edit")
 check("split edit tool points to civil3d_read help", "civil3d_read help" in split_edit)
 check("split import tool points to civil3d_read help", "civil3d_read help" in catalog.tool_description("import"))
 
+# help is the only place a client learns a parameter since the index became the default: none may come back empty
+undescribed = [f"{entry}.{key}" for entries in (catalog.READ_ACTIONS, catalog.LOCAL_ACTIONS, catalog.EDIT_OPS)
+               for entry, (_, params) in entries.items() for key, text in params.items() if not str(text).strip()]
+check("every parameter has a description", not undescribed, ", ".join(undescribed)[:300])
+everything = {**catalog.READ_ACTIONS, **catalog.LOCAL_ACTIONS, **catalog.EDIT_OPS}
+stray = [f"{entry}.{key}" for entry, row in catalog.PARAM_NOTES.items() for key in row
+         if entry not in everything or key not in {k.rstrip("?") for k in everything[entry][1]}]
+check("PARAM_NOTES names existing parameters only", not stray, ", ".join(stray))
+check("a required layer or style has no default in its description",
+      catalog.help_data("layer_set")["layer_set"]["params"]["name"] == "name of an existing layer")
+check("an accessor's kind fills an empty description",
+      catalog.help_data("layer_create")["layer_create"]["params"]["frozen?"] == "true or false")
+check("a look-up names what must exist",
+      catalog.help_data("get_profile_elevation")["get_profile_elevation"]["params"]["profile_name"]
+      == "name of an existing profile of that alignment")
+
 # help with a group title: what each entry of the group does (the index has no summaries)
 group = catalog.help_data("[Pressure networks]")["[Pressure networks]"]
 check("group help has the read actions and the edit operations of that title",
