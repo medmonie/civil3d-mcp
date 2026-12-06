@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.3
 
 - **`help` gives every parameter a description.** 554 of the 1,638 parameters in the catalogue had none (`help` for
   `pressure_pipe_run` returned `"network": ""`, `"size": ""`); with the index description (0.28.2) help is the only

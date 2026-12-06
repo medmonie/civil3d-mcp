@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.28.2 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.28.3 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
