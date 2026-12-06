@@ -296,8 +296,134 @@ internal static class StyleEditOps
             if (DblParam(s, "y_offset") is double dy) comp.Text.YOffset.Value = dy / 1000.0;
             added.Add(cname);
         }
-        if (rows.Count == 0 && added.Count == 0) throw new ArgumentException("label_style_edit: give components (changes to existing ones) and/or add (new text components).");
-        return new { kind, name, changed = rows, added };
+        var dragged = Has(p, "dragged_state") ? DraggedStateSet(style, p.GetProperty("dragged_state")) : new List<string>();
+        var leader = Has(p, "leader") ? LeaderSet(style, p.GetProperty("leader")) : new List<string>();
+        if (rows.Count == 0 && added.Count == 0 && dragged.Count == 0 && leader.Count == 0)
+            throw new ArgumentException("label_style_edit: give components (changes to existing ones), add (new text components), dragged_state and / or leader.");
+        return new
+        {
+            kind, name, changed = rows, added, draggedState = dragged.Count > 0 ? dragged : null, leader = leader.Count > 0 ? leader : null,
+            note = dragged.Count > 0 ? "dragged_state applies to labels of this style once they are dragged from their anchor; get_style shows it." : null,
+        };
+    }
+
+    // ---------------------------------------------------------------- dragged state and leader of a label style
+
+    private static readonly string[] DraggedKeyList = { "display", "leader_attachment", "leader_justification", "border", "border_type",
+                                                        "background_mask", "gap", "text_height", "max_text_width", "color", "linetype", "lineweight" };
+    private static readonly string DraggedKeys = string.Join(", ", DraggedKeyList);
+
+    /// <summary>How the labels of a style look once dragged from their anchor (Civil 3D's Dragged State tab).</summary>
+    internal static List<string> DraggedStateSet(CivilStyles.LabelStyle style, JsonElement d)
+    {
+        const string op = "label_style_edit dragged_state";
+        if (d.ValueKind != JsonValueKind.Object) throw new ArgumentException($"{op}: give an object, e.g. {{\"display\": \"stacked_text\"}}.");
+        var ds = style.Properties.DraggedStateComponents;
+        var done = new List<string>();
+        if (Has(d, "display"))
+        {
+            ds.DisplayType.Value = Choice(d, "display", "", "composed", "stacked_text") == "composed"
+                ? Autodesk.Civil.LabelContentDisplayType.Composed : Autodesk.Civil.LabelContentDisplayType.StackedText;
+            done.Add("display");
+        }
+        if (Has(d, "leader_attachment"))
+        {
+            ds.LeaderAttachment.Value = Choice(d, "leader_attachment", "", "top_of_top_line", "middle_of_top_line", "middle",
+                                               "middle_of_bottom_line", "bottom_of_bottom_line") switch
+            {
+                "top_of_top_line" => Autodesk.Civil.LeaderAttachmentType.LeaderTopOfTopLine,
+                "middle_of_top_line" => Autodesk.Civil.LeaderAttachmentType.LeaderMiddleOfTopLine,
+                "middle_of_bottom_line" => Autodesk.Civil.LeaderAttachmentType.LeaderMiddleOfBottomLine,
+                "bottom_of_bottom_line" => Autodesk.Civil.LeaderAttachmentType.LeaderBottomOfBottomLine,
+                _ => Autodesk.Civil.LeaderAttachmentType.LeaderMiddle,
+            };
+            done.Add("leader attachment");
+        }
+        if (BoolParam(d, "leader_justification") is bool lj) { ds.LeaderJustification.Value = lj; done.Add("leader justification"); }
+        if (BoolParam(d, "border") is bool b) { ds.BorderVisibility.Value = b; done.Add("border"); }
+        if (Has(d, "border_type"))
+        {
+            ds.BorderType.Value = Choice(d, "border_type", "", "rectangular", "rounded_rectangular", "circular") switch
+            {
+                "rounded_rectangular" => Autodesk.Civil.TextBorderType.RoundedRectangular,
+                "circular" => Autodesk.Civil.TextBorderType.Circular,
+                _ => Autodesk.Civil.TextBorderType.Rectangular,
+            };
+            done.Add("border type");
+        }
+        if (BoolParam(d, "background_mask") is bool m) { ds.UseBackgroundMask.Value = m; done.Add("background mask"); }
+        if (DblParam(d, "gap") is double gap)
+        {
+            if (gap < 0) throw new ArgumentException($"{op}: gap cannot be negative.");
+            ds.Gap.Value = gap / 1000.0; done.Add("gap");
+        }
+        if (PositiveParam(d, "text_height") is double th) { ds.TextHeight.Value = th / 1000.0; done.Add("text height"); }
+        if (DblParam(d, "max_text_width") is double w)
+        {
+            if (w < 0) throw new ArgumentException($"{op}: max_text_width cannot be negative (0 = no limit).");
+            ds.MaxTextWidth.Value = w / 1000.0; done.Add("max text width");
+        }
+        if (d.TryGetProperty("color", out var col) && col.ValueKind != JsonValueKind.Null) { ds.Color.Value = PropValues.Color(col, "color"); done.Add("color"); }
+        if (StrParam(d, "linetype") is { Length: > 0 } lt) { ds.Linetype.Value = lt; done.Add("linetype"); }
+        if (d.TryGetProperty("lineweight", out var lw) && lw.ValueKind != JsonValueKind.Null) { ds.Lineweight.Value = PropValues.LineWeight(lw, "lineweight"); done.Add("lineweight"); }
+        var unknown = d.EnumerateObject().Select(x => x.Name).Where(n => !DraggedKeyList.Contains(n)).ToList();
+        if (unknown.Count > 0) throw new ArgumentException($"{op}: unknown setting {string.Join(", ", unknown)}. It takes: {DraggedKeys}.");
+        if (done.Count == 0) throw new ArgumentException($"{op}: give at least one of {DraggedKeys}.");
+        return done;
+    }
+
+    private static readonly string[] LeaderKeyList = { "visible", "color", "linetype", "lineweight", "arrowhead_size", "arrowhead_style", "shape" };
+    private static readonly string LeaderKeys = string.Join(", ", LeaderKeyList);
+
+    /// <summary>The leader of a label style (shown when a label is dragged away from its anchor).</summary>
+    internal static List<string> LeaderSet(CivilStyles.LabelStyle style, JsonElement d)
+    {
+        const string op = "label_style_edit leader";
+        if (d.ValueKind != JsonValueKind.Object) throw new ArgumentException($"{op}: give an object, e.g. {{\"visible\": true}}.");
+        var ld = style.Properties.Leader;
+        var done = new List<string>();
+        if (BoolParam(d, "visible") is bool v) { ld.Visibility.Value = v; done.Add("visible"); }
+        if (d.TryGetProperty("color", out var col) && col.ValueKind != JsonValueKind.Null) { ld.Color.Value = PropValues.Color(col, "color"); done.Add("color"); }
+        if (StrParam(d, "linetype") is { Length: > 0 } lt) { ld.Linetype.Value = lt; done.Add("linetype"); }
+        if (d.TryGetProperty("lineweight", out var lw) && lw.ValueKind != JsonValueKind.Null) { ld.Lineweight.Value = PropValues.LineWeight(lw, "lineweight"); done.Add("lineweight"); }
+        if (PositiveParam(d, "arrowhead_size") is double a) { ld.ArrowheadSize.Value = a / 1000.0; done.Add("arrowhead size"); }
+        if (StrParam(d, "arrowhead_style") is { Length: > 0 } ah) { ld.ArrowheadStyle.Value = ah; done.Add("arrowhead style"); }
+        if (Has(d, "shape"))
+        {
+            ld.Shape.Value = Choice(d, "shape", "", "straight", "spline") == "spline"
+                ? Autodesk.Civil.LeaderShapeType.Spline : Autodesk.Civil.LeaderShapeType.Straight;
+            done.Add("shape");
+        }
+        var unknown = d.EnumerateObject().Select(x => x.Name).Where(n => !LeaderKeyList.Contains(n)).ToList();
+        if (unknown.Count > 0) throw new ArgumentException($"{op}: unknown setting {string.Join(", ", unknown)}. It takes: {LeaderKeys}.");
+        if (done.Count == 0) throw new ArgumentException($"{op}: give at least one of {LeaderKeys}.");
+        return done;
+    }
+
+    /// <summary>Dragged state and leader of a label style as get_style reports them (lengths in mm on paper).</summary>
+    internal static object DraggedStateOut(CivilStyles.LabelStyle style)
+    {
+        var ds = style.Properties.DraggedStateComponents;
+        var ld = style.Properties.Leader;
+        static double? Mm(Func<double> f) { try { return Math.Round(f() * 1000.0, 3); } catch { return null; } }
+        return new
+        {
+            draggedState = new
+            {
+                display = Safe(() => ds.DisplayType.Value == Autodesk.Civil.LabelContentDisplayType.Composed ? "composed" : "stacked_text"),
+                leaderAttachment = Safe(() => ds.LeaderAttachment.Value.ToString()), leaderJustification = Safe(() => ds.LeaderJustification.Value),
+                border = Safe(() => ds.BorderVisibility.Value), borderType = Safe(() => ds.BorderType.Value.ToString()),
+                backgroundMask = Safe(() => ds.UseBackgroundMask.Value), gap = Mm(() => ds.Gap.Value), textHeight = Mm(() => ds.TextHeight.Value),
+                maxTextWidth = Mm(() => ds.MaxTextWidth.Value), color = Safe(() => PropValues.ColorOut(ds.Color.Value)),
+                linetype = Safe(() => ds.Linetype.Value), lineweight = Safe(() => PropValues.LineWeightOut(ds.Lineweight.Value)),
+            },
+            leader = new
+            {
+                visible = Safe(() => ld.Visibility.Value), color = Safe(() => PropValues.ColorOut(ld.Color.Value)), linetype = Safe(() => ld.Linetype.Value),
+                lineweight = Safe(() => PropValues.LineWeightOut(ld.Lineweight.Value)), arrowheadSize = Mm(() => ld.ArrowheadSize.Value),
+                arrowheadStyle = Safe(() => ld.ArrowheadStyle.Value), shape = Safe(() => ld.Shape.Value.ToString()),
+            },
+        };
     }
 
     // ---------------------------------------------------------------- style_transfer

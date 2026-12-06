@@ -190,8 +190,9 @@ internal static class ObjectOps
         if (StrParam(p, "description") is string d) { e.Description = d; changed.Add("description"); }
         if (StrParam(p, "style") is string s)
         {
-            // Surfaces only take their style by ID (setting StyleName throws "need to override property StyleName").
-            if (kind == "surface") e.StyleId = Styles.Id(Styles.Collection(c.Civ, "surface"), s, "surface style");
+            // Surfaces only take their style by ID (setting StyleName throws "need to override property StyleName"); an
+            // assembly style is checked here too, so an unknown name is refused instead of failing inside Civil 3D.
+            if (kind is "surface" or "assembly") e.StyleId = Styles.Id(Styles.Collection(c.Civ, kind), s, kind + " style");
             else e.StyleName = s;
             changed.Add("style");
         }

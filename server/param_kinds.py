@@ -137,7 +137,9 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "assembly_create": {
         "at": "[x, y] or [x, y, z]",
+        "code_set_style": "text",
         "name": "text",
+        "style": "text",
         "subassemblies": "list",
         "type": "text: a AssemblyType value (default UndividedCrownedRoad)",
     },

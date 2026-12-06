@@ -46,7 +46,12 @@ internal static class StyleRead
                                         attachment = (object?)null, xOffset = (object?)null, yOffset = (object?)null, visible = (object?)null });
                         }
                     }
-                    return new { kind, name, styleType = style.GetType().Name, components = parts, children = Safe(() => label.ChildrenCount), settable = Settable(style, p) };
+                    var drag = Safe(() => StyleEditOps.DraggedStateOut(label));
+                    return new
+                    {
+                        kind, name, styleType = style.GetType().Name, components = parts, children = Safe(() => label.ChildrenCount),
+                        dragged = drag, settable = Settable(style, p),
+                    };
                 case CivilStyles.BandStyle band:
                     return new
                     {
@@ -87,6 +92,15 @@ internal static class StyleRead
     {
         if (style is not CivilStyles.StyleBase sb || style is CivilStyles.LabelStyle) return null;
         if (BoolParam(p, "display") == false) return null;
+        // Reading the display components of these styles while they are open for read stops Civil 3D 2027 (seen on
+        // 6 Dec 2026 with 'Basic' assembly and intersection styles); opened for write, as style_display_set does, they read fine.
+        if (style is CivilStyles.AssemblyStyle or CivilStyles.IntersectionStyle)
+            return new
+            {
+                note = $"Not listed here: Civil 3D stops when a {style.GetType().Name}'s display components are read without write access. " +
+                       "style_display_set with component \"all\", one value (e.g. visible: true) and dry_run: true lists them with their current values, " +
+                       "changing nothing.",
+            };
         string? filter = StrParam(p, "filter");
         return StyleEditOps.Components(sb)
             .Where(x => filter == null || (x.component ?? x.part).Contains(filter, StringComparison.OrdinalIgnoreCase) || x.view.Contains(filter, StringComparison.OrdinalIgnoreCase))

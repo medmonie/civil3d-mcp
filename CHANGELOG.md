@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+- **Assembly styles.** `list_styles`, `get_style`, `style_set` and `style_display_set` take kind `assembly`;
+  `assembly_create` takes `style?` and `code_set_style?` (looked up before anything is created, so an unknown name
+  leaves no assembly behind); `object_set kind: assembly` checks the style name instead of passing it to Civil 3D.
+- **Alignment label styles.** 14 new style kinds, the styles inside an alignment label set:
+  `alignment_major_station_label`, `alignment_minor_station_label`, `alignment_geometry_point_label`,
+  `alignment_station_equation_label`, `alignment_design_speed_label`, `alignment_superelevation_label`,
+  `alignment_cant_label`, `alignment_station_offset_label`, `alignment_line_label`, `alignment_curve_label`,
+  `alignment_spiral_label`, `alignment_tangent_intersection_label`, `alignment_pi_label`,
+  `alignment_vertical_geometry_point_label`. They work with `list_styles`, `get_style`, `label_style_edit` and the
+  other style operations.
+- **Dragged state and leader of label styles.** `label_style_edit` takes `dragged_state` (display as composed or
+  stacked text, leader attachment and justification, border and border type, background mask, gap, text height,
+  maximum text width in mm, colour, linetype, lineweight) and `leader` (visible, colour, linetype, lineweight,
+  arrowhead size and style, straight or spline). `get_style` on a label style reports both under `dragged`. Unknown
+  settings are refused with the accepted list.
+- **Every style collection of the API is a style kind (128, was 43).** Drawings from the road department use styles
+  the style tools could not reach. Added: profile label styles (`profile_major_station_label`,
+  `profile_minor_station_label`, `profile_horizontal_geometry_point_label`, `profile_grade_break_label`,
+  `profile_line_label`, `profile_curve_label`), profile view and section view labels (`profile_view_depth_label`,
+  `profile_view_station_elevation_label`, `section_view_grade_label`, `section_view_offset_elevation_label`,
+  projection labels), the labels of assembly codes used by code set styles (`link_label`, `marker_label`,
+  `shape_label`) and general note / line / curve labels, section labels and `section_label_set`, sample line,
+  surface, parcel, crossing pipe, catchment, intersection, view frame and match line labels; object and view styles
+  (`section`, `section_view_band_set`, `superelevation_view`, `cant_view`, `link`, `shape`, `catchment`,
+  `intersection`, `interference`, `match_line`, `view_frame`, `sheet`, `slope_pattern`, `projection`, `grading`,
+  `building_site`, `survey_figure`, mass haul); band styles `band_sectional_data`, `band_superelevation`,
+  `band_section_data`, `band_section_segments` (also for `band_style_set`); 22 Civil 3D table styles (`table_*`).
+  All work with `list_styles`, `get_style`, `style_set`, `style_display_set`, `label_style_edit`,
+  `label_style_create`, `style_copy` and `style_transfer`. Type-check 2025 / 2027 clean, 2024 only the known
+  `SwapPartSize` reference error. Live test: `tests\run_style_kinds_live.bat`.
+- **`get_style` stopped Civil 3D on assembly and intersection styles** (found by the live run of the new kinds):
+  reading their display components while the style is open for read ends the Civil 3D 2027 process. `get_style` no
+  longer lists them for these two style types and says how to see them: `style_display_set` with `component: "all"`,
+  one value and `dry_run: true` (it opens the style for write, where they read fine; checked on both). Found with
+  `tests\run_getstyle_probe.bat`, which calls `get_style` on the first style of every kind and logs each call
+  before making it.
+- Live, Civil 3D 2027 (6 Dec 2026), after the fix: `run_style_kinds_live.bat` 111 / 111 (all 128 kinds list and
+  read; 21 label kinds copied and edited; object and view styles toggled with `style_set`; a link style component
+  hidden with `style_display_set`), `run_styles_live.bat` 26 / 26; laptop build 0 errors (2024, 2025, 2027).
+- Live, Civil 3D 2027 (6 Dec 2026): `tests\run_styles_live.bat` 26 / 26 (assembly and code set style on a new
+  assembly, unknown style refused with nothing created, the 14 alignment label kinds listed, dragged state and leader
+  set on a major station label style and read back, a point label style too, a dragged station label reports
+  `dragged`); regression `run_v027.bat` 130 / 130; laptop build 0 errors (2024, 2025, 2027).
+
 ## 0.28.3
 
 - **`help` gives every parameter a description.** 554 of the 1,638 parameters in the catalogue had none (`help` for

@@ -46,9 +46,14 @@ internal static class CorridorOps
         RequireNewName<CivilDb.Assembly>(c.Tr, c.Civ.AssemblyCollection, name, "An assembly");
         var at = NeedPt(p, "at", "assembly_create");
         var type = EnumParam(p, "type", CivilDb.AssemblyType.UndividedCrownedRoad);
+        // Look the styles up before anything is created, so an unknown name leaves nothing behind.
+        ObjectId? styleId = StrParam(p, "style") is { Length: > 0 } st ? Styles.Id(c.Civ.Styles.AssemblyStyles, st, "assembly style") : null;
+        ObjectId? codeSetId = StrParam(p, "code_set_style") is { Length: > 0 } cs ? Styles.Id(c.Civ.Styles.CodeSetStyles, cs, "code set style") : null;
 
         var assemblyId = c.Civ.AssemblyCollection.Add(name, type, at);
         var assembly = (CivilDb.Assembly)c.Tr.GetObject(assemblyId, OpenMode.ForWrite);
+        if (styleId is ObjectId sid) assembly.StyleId = sid;
+        if (codeSetId is ObjectId cid) assembly.CodeSetStyleId = cid;
         var added = new List<object>();
         var specs = ArrParam(p, "subassemblies", 50);
         var lastOnSide = new Dictionary<CivilDb.SubassemblySideType, ObjectId>();
@@ -95,7 +100,11 @@ internal static class CorridorOps
             if (sideNow is CivilDb.SubassemblySideType s1 && (s1 == CivilDb.SubassemblySideType.Left || s1 == CivilDb.SubassemblySideType.Right)) lastOnSide[s1] = subId;
             added.Add(new { name = subName, @class = cls, side = Safe(() => sub.Side.ToString()), attachedTo = attachedTo ?? "baseline" });
         }
-        return new { assembly = name, handle = H(assemblyId), type = type.ToString(), subassemblies = added };
+        return new
+        {
+            assembly = name, handle = H(assemblyId), type = type.ToString(), style = Safe(() => assembly.StyleName),
+            codeSetStyle = Safe(() => assembly.CodeSetStyleName), subassemblies = added,
+        };
     }
 
     private static object CorridorCreate(EditContext c, JsonElement p)

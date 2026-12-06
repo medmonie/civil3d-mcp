@@ -18,10 +18,35 @@ XYZ = "[x,y,z]"
 PART = "name or handle; a name is looked up in 'network' (or every network when unique)"
 ACI = "AutoCAD colour index 1-255"
 LIMIT_200 = {"network_name?": "only this network", "limit?": "default 200"}
-STYLE_KINDS = ("alignment | alignment_label_set | point_label | profile | profile_label_set | profile_view | profile_view_band_set | surface | parcel | "
-               "corridor | pipe | structure | point | feature_line | sample_line | pressure_pipe_label | pressure_fitting_label | "
-               "pressure_appurtenance_label | gravity_parts_list | pipe_label | structure_label | band_profile_data | band_pipe_network | "
-               "band_horizontal_geometry | band_vertical_geometry | section_view | marker | code_set")
+STYLE_KINDS = ("alignment | alignment_label_set | profile | profile_label_set | profile_view | section_view | marker | "
+               "code_set | profile_view_band_set | surface | parcel | corridor | pipe | structure | point | point_label | "
+               "feature_line | sample_line | pressure_pipe_label | pressure_fitting_label | pressure_appurtenance_label | "
+               "gravity_parts_list | pipe_label | structure_label | band_profile_data | band_pipe_network | "
+               "band_horizontal_geometry | band_vertical_geometry | assembly | alignment_major_station_label | "
+               "alignment_minor_station_label | alignment_geometry_point_label | alignment_station_equation_label | "
+               "alignment_design_speed_label | alignment_superelevation_label | alignment_cant_label | "
+               "alignment_station_offset_label | alignment_line_label | alignment_curve_label | alignment_spiral_label | "
+               "alignment_tangent_intersection_label | alignment_pi_label | alignment_vertical_geometry_point_label | "
+               "section | section_view_band_set | superelevation_view | cant_view | mass_haul_view | mass_haul_line | "
+               "link | shape | catchment | intersection | interference | match_line | view_frame | sheet | slope_pattern "
+               "| projection | grading | building_site | survey_figure | section_label_set | band_sectional_data | "
+               "band_superelevation | band_section_data | band_section_segments | general_note_label | general_line_label "
+               "| general_curve_label | link_label | marker_label | shape_label | profile_major_station_label | "
+               "profile_minor_station_label | profile_horizontal_geometry_point_label | profile_grade_break_label | "
+               "profile_line_label | profile_curve_label | profile_view_depth_label | "
+               "profile_view_station_elevation_label | section_view_grade_label | section_view_offset_elevation_label | "
+               "projection_profile_view_label | projection_section_view_label | section_major_offset_label | "
+               "section_minor_offset_label | section_grade_break_label | section_segment_label | "
+               "section_corridor_point_label | sample_line_label | surface_contour_label | surface_slope_label | "
+               "surface_spot_elevation_label | surface_watershed_label | parcel_area_label | parcel_line_label | "
+               "parcel_curve_label | pipe_crossing_profile_label | pipe_section_label | catchment_area_label | "
+               "catchment_flow_segment_label | intersection_location_label | view_frame_label | match_line_left_label | "
+               "match_line_right_label | table_alignment_line | table_alignment_curve | table_alignment_spiral | "
+               "table_alignment_segment | table_pipe | table_structure | table_point | table_parcel_area | "
+               "table_parcel_line | table_parcel_curve | table_parcel_segment | table_section_view_material | "
+               "table_section_view_total_volume | table_quantity_takeoff_material | table_quantity_takeoff_total_volume | "
+               "table_surface_elevation | table_surface_slope | table_surface_contour | table_surface_direction | "
+               "table_surface_watershed | table_surface_user_contour | table_surface_slope_arrow")
 
 # --------------------------------------------------------------------------- read actions (never change the drawing)
 
@@ -256,7 +281,8 @@ READ_GROUPS: dict[str, Group] = {
         "list_styles": ("Style names of one kind (for the 'style' / 'label_set' parameters of edit operations). Without a style name an "
                         "edit uses 'Standard' when the drawing has it, otherwise the first style listed.", {"kind": STYLE_KINDS}),
         "get_style": ("What one style contains: a label style's text components and their contents (the property-field syntax to "
-                      "copy into label_style_create), a band style's title and height, a profile view band set's bands. Object and "
+                      "copy into label_style_create) and its dragged state and leader, a band style's title and height, a profile "
+                      "view band set's bands. Object and "
                       "view styles also list 'settable' (every value style_set accepts, as path: current value) and 'display' (the "
                       "display / hatch / marker components per view that style_display_set accepts).",
                       {"kind": "a list_styles kind", "name": "", "properties?": "list settable paths (default: yes; label styles: no)",
@@ -858,7 +884,9 @@ EDIT_GROUPS: dict[str, Group] = {
                             "previous one on its side).",
                             {"name": "", "at": "[x,y] where the assembly is drawn",
                              "type?": "UndividedCrownedRoad (default) | UndividedPlanarRoad | DividedCrownedRoad | DividedPlanarRoad | Railway | Other",
-                             "subassemblies": "[{class: e.g. 'LaneSuperelevationAOR' or 'BasicLane', side?: Right | Left, name?}, ...]"}),
+                             "subassemblies": "[{class: e.g. 'LaneSuperelevationAOR' or 'BasicLane', side?: Right | Left, name?}, ...]",
+                             "style?": "assembly style (list_styles kind assembly; default: the drawing's)",
+                             "code_set_style?": "code set style (list_styles kind code_set; default: the drawing's)"}),
         "corridor_create": ("Create a corridor: one baseline (alignment + design profile) and one region with an assembly; it is rebuilt at once.",
                             {"name": "", "alignment": "", "profile": "design profile", "assembly": "", "start_station?": "", "end_station?": "",
                              "baseline?": "name, default BL-1", "region?": "name, default RG-1"}),
@@ -969,11 +997,18 @@ EDIT_GROUPS: dict[str, Group] = {
                               {"kind": "as list_styles", "name": "", "view?": "plan (default) | model | profile | section",
                                "components": "[{component (or 'all'), part?: display (default) | hatch | marker | label, view?, visible?, "
                                              "color?, layer?, linetype?, lineweight?, linetype_scale?, pattern?, angle_deg?, scale?, spacing?, hatch_type?}]"}),
-        "label_style_edit": ("Edit the components of an existing label style without rebuilding it: text contents, height, colour, "
-                             "attachment, offsets, angle, visibility, border; rename or remove a component; add new text components.",
-                             {"kind": "pipe_label | structure_label | point_label | ...", "name": "",
+        "label_style_edit": ("Edit an existing label style without rebuilding it: its components (text contents, height, colour, "
+                             "attachment, offsets, angle, visibility, border; rename, remove, add text components), its dragged state "
+                             "(how its labels look once dragged from their anchor) and its leader.",
+                             {"kind": "a label style kind of list_styles: pipe_label | structure_label | point_label | "
+                                      "alignment_major_station_label | alignment_geometry_point_label | ...", "name": "",
                               "components?": "[{name, text?, height?: mm, color?, attachment?, x_offset?: mm, y_offset?: mm, angle_deg?, visible?, border?, rename?, remove?}]",
-                              "add?": "[{name, text, height?, attachment?, x_offset?, y_offset?}]"}),
+                              "add?": "[{name, text, height?, attachment?, x_offset?, y_offset?}]",
+                              "dragged_state?": "{display?: composed | stacked_text, leader_attachment?: top_of_top_line | middle_of_top_line | "
+                                                "middle | middle_of_bottom_line | bottom_of_bottom_line, leader_justification?, border?, "
+                                                "border_type?: rectangular | rounded_rectangular | circular, background_mask?, gap?: mm, "
+                                                "text_height?: mm, max_text_width?: mm (0 = no limit), color?, linetype?, lineweight?}",
+                              "leader?": "{visible?, color?, linetype?, lineweight?, arrowhead_size?: mm, arrowhead_style?, shape?: straight | spline}"}),
         "style_transfer": ("Copy styles from another drawing or template into this one (import), or from this one into another "
                            "drawing / template (export, written after the batch commits; that file must not be open).",
                            {"direction": "import | export", "file": "full path of a .dwg / .dwt", "kind": "as list_styles",

@@ -38,7 +38,7 @@ internal static class StyleOps
     private static object BandStyleSet(EditContext c, JsonElement p)
     {
         string kind = NeedStr(p, "kind"), name = NeedStr(p, "name");
-        if (Styles.BandTypeOf(kind) == null) throw new ArgumentException("band_style_set: kind must be band_profile_data, band_pipe_network, band_horizontal_geometry or band_vertical_geometry.");
+        if (Styles.BandTypeOf(kind) == null) throw new ArgumentException("band_style_set: kind must be a band style kind: band_profile_data, band_pipe_network, band_horizontal_geometry, band_vertical_geometry, band_sectional_data, band_superelevation, band_section_data or band_section_segments.");
         var band = (CivilStyles.BandStyle)c.Tr.GetObject(Styles.Id(Styles.Collection(c.Civ, kind), name, kind + " style"), OpenMode.ForWrite);
         var changed = new List<string>();
         if (StrParam(p, "title") is string t) { band.Text = t; changed.Add("title"); }
