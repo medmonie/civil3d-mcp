@@ -1021,6 +1021,8 @@ EDIT_GROUPS: dict[str, Group] = {
                                {"profile_view": "", "band_set?": "a band set name, or auto (as profile_view_create); "
                                 "imported with Civil 3D's own band-set import; profile data bands left without data get the alignment's first profile",
                                 "rows?": "with band_set: data per imported row [{location?: bottom|top (default bottom), index: from 0, profile1?, profile2?, network?, gap?: mm}, ...]",
+                                "readd_vertical_geometry?": "with band_set: re-add the vertical-geometry rows after the last other row, "
+                                "because imported ones draw no labels (default true when Civil 3D's import was used)",
                                 "bottom?": "[{type: profile_data|pipe_network|horizontal_geometry|vertical_geometry, style, "
                                 "profile1?, profile2?, network?: gravity network (pipe_network bands), gap?: mm, label_start?, label_end?}, ...]",
                                 "top?": "same"}),

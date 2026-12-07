@@ -233,6 +233,37 @@ internal static class StyleOps
         }
     }
 
+    /// <summary>
+    /// Removes the vertical-geometry rows that come after the last other row and adds them again with the same style,
+    /// profiles and gap: rows that arrive through ImportBandSetStyle draw no labels until then (seen on Civil 3D 2027).
+    /// RemoveAt + Add only; reordering with Swap failed live ("not valid due to the current state of the object"), so a
+    /// vertical-geometry row with other rows after it is left as it is, with a warning.
+    /// </summary>
+    private static int ReaddTrailingVerticalGeometry(EditContext c, CivilDb.ProfileViewBandItemCollection items, string where)
+    {
+        int lastOther = -1;
+        for (int i = 0; i < items.Count; i++)
+            if (items[i].BandType != Autodesk.Civil.BandType.VerticalGeometry) lastOther = i;
+        for (int i = 0; i <= lastOther; i++)
+            if (items[i].BandType == Autodesk.Civil.BandType.VerticalGeometry)
+                c.Warn($"profile_view_bands: {where} row {i} (vertical geometry) has other rows after it and was not re-added; check that it labels.");
+        var tail = new List<(ObjectId style, ObjectId p1, ObjectId p2, double gap)>();
+        for (int i = lastOther + 1; i < items.Count; i++)
+            tail.Add((items[i].BandStyleId, items[i].Profile1Id, items[i].Profile2Id, items[i].Gap));
+        while (items.Count > lastOther + 1) items.RemoveAt(lastOther + 1);
+        foreach (var t in tail)
+        {
+            items.Add(t.style);
+            var fresh = items[items.Count - 1];
+            if (!t.p1.IsNull) fresh.Profile1Id = t.p1;
+            var p2 = !t.p2.IsNull ? t.p2 : t.p1;   // a vertical-geometry band reads one profile
+            if (!p2.IsNull) fresh.Profile2Id = p2;
+            fresh.Gap = t.gap;
+            fresh.ShowLabels = true;
+        }
+        return tail.Count;
+    }
+
     private static object ProfileViewBands(EditContext c, JsonElement p)
     {
         var pv = FindProfileView(c.Civ, c.Tr, NeedStr(p, "profile_view"));
@@ -254,11 +285,13 @@ internal static class StyleOps
             }
             // Data per row after the import, e.g. a different profile pair on the second profile data band.
             var rows = Has(p, "rows") ? ArrParam(p, "rows", 40) : new List<JsonElement>();
+            bool readdVg = BoolParam(p, "readd_vertical_geometry") ?? method == "import";
+            int readded = 0;
             foreach (var loc in new[] { Autodesk.Civil.BandLocationType.Bottom, Autodesk.Civil.BandLocationType.Top })
             {
                 string where = loc == Autodesk.Civil.BandLocationType.Bottom ? "bottom" : "top";
                 var mine = rows.Where(r => (StrParam(r, "location") ?? "bottom").Equals(where, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (mine.Count == 0) continue;
+                if (mine.Count == 0 && !readdVg) continue;
                 var items = loc == Autodesk.Civil.BandLocationType.Bottom ? pv.Bands.GetBottomBandItems() : pv.Bands.GetTopBandItems();
                 foreach (var r in mine)
                 {
@@ -270,11 +303,14 @@ internal static class StyleOps
                     if (StrParam(r, "network") is string n) item.DataSourceId = FindPipeNetwork(c.Civ, c.Tr, n).ObjectId;
                     if (DblParam(r, "gap") is double gap) item.Gap = gap / 1000.0;
                 }
+                int again = readdVg ? ReaddTrailingVerticalGeometry(c, items, where) : 0;
+                readded += again;
+                if (mine.Count == 0 && again == 0) continue;   // nothing changed: leave the imported rows as they are
                 if (loc == Autodesk.Civil.BandLocationType.Bottom) pv.Bands.SetBottomBandItems(items); else pv.Bands.SetTopBandItems(items);
             }
             var imported = AlignmentOps.FillBandData(c, pv, alignment);
             if (imported.Count == 0) throw new ArgumentException($"profile_view_bands: band set '{set.Name}' has no bands.");
-            return new { profileView = pv.Name, bandSet = set.Name, method, bands = imported };
+            return new { profileView = pv.Name, bandSet = set.Name, method, verticalGeometryRowsReadded = readded, bands = imported };
         }
         foreach (var (param, location) in new[] { ("bottom", Autodesk.Civil.BandLocationType.Bottom), ("top", Autodesk.Civil.BandLocationType.Top) })
         {

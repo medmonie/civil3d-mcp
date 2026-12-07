@@ -1463,6 +1463,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "profile_view_bands": {
         "band_set": "text",
         "profile_view": "name of an existing profile view",
+        "readd_vertical_geometry": "true or false",
         "rows": "list",
     },
     "profile_view_create": {
