@@ -184,6 +184,7 @@ internal static class DrawingRead
             closed = pl.Closed, length = R3(pl.Length), elevation = R3(pl.Elevation), vertexCount = pl.NumberOfVertices,
             vertices = Enumerable.Range(0, Math.Min(pl.NumberOfVertices, 200)).Select(i => { var v = pl.GetPoint2dAt(i); return new[] { R3(v.X), R3(v.Y) }; }).ToList(),
             hasArcs = pl.HasBulges,
+            areaCentroid = Safe(() => PlaneGeometry.AreaCentroid(pl)),   // closed or nearly closed outlines
         },
         Circle ci => new { center = P3(ci.Center), radius = R3(ci.Radius) },
         Arc a => new { center = P3(a.Center), radius = R3(a.Radius), startDeg = Deg(a.StartAngle), endDeg = Deg(a.EndAngle), length = R3(a.Length) },

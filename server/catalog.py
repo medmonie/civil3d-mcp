@@ -66,7 +66,7 @@ READ_GROUPS: dict[str, Group] = {
                          {"handles?": "objects to show", "window?": "[[x1, y1], [x2, y2]] area to zoom to",
                           "select?": "select the objects (default true with handles); false clears the selection",
                           "zoom?": "zoom to them (default true)", "margin?": "space around them as a fraction of their size (default 0.1)"}),
-        "list_entities": ("AutoCAD entities in model space with their geometry: lines, polylines (vertices), circles, arcs, text, "
+        "list_entities": ("AutoCAD entities in model space with their geometry: lines, polylines (vertices; area and centroid when closed), circles, arcs, text, "
                           "mtext, points, block references (name, attributes), hatches, dimensions. Also inside a block definition "
                           "(block) and in another drawing on disk (path), read without opening it, e.g. a manhole or basin detail.",
                           {"type?": "DXF type, e.g. LINE, LWPOLYLINE, CIRCLE, ARC, TEXT, MTEXT, POINT, INSERT, HATCH", "layer?": "",
