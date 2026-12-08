@@ -64,6 +64,8 @@ internal static class StyleRead
                         Enumerable.Range(0, items.Count).Select(i => items[i]).Select(b => new
                         {
                             bandType = b.BandType.ToString(), style = Styles.NameOf(tr, b.BandStyleId), gap = b.Gap,
+                            showLabels = Safe(() => b.ShowLabels), labelStart = Safe(() => b.LabelAtStartStation),
+                            labelEnd = Safe(() => b.LabelAtEndStation),
                         }).ToList();
                     return new { kind, name, bottom = Items(set.GetBottomBandSetItems()), top = Items(set.GetTopBandSetItems()) };
                 default:

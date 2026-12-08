@@ -110,7 +110,7 @@ def _sheet(book: Any, name: str, duplicates: list[str] | None = None) -> dict[st
 
 
 def _active(row: dict[str, Any]) -> bool:
-    return str(row.get("is active?", True)).lower() not in ("false", "0")
+    return str(row.get("is active?", True)).strip().lower() not in ("false", "0")
 
 
 def read(params: dict[str, Any]) -> dict[str, Any]:
@@ -602,6 +602,9 @@ def _options(params: dict[str, Any]) -> dict[str, Any]:
         value = o[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise ValueError(f"'{key}' must be a non-negative number.")
+    lh = o["label_height_mm"]
+    if isinstance(lh, bool) or not isinstance(lh, (int, float)) or not math.isfinite(lh) or lh <= 0:
+        raise ValueError("'label_height_mm' must be a positive number.")
     for key in ("service_layers", "cad_pipe_layers"):
         if not isinstance(o[key], list) or not all(isinstance(x, str) for x in o[key]):
             raise ValueError(f"'{key}' must be a list of layer names.")
@@ -821,7 +824,10 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
                 "plan": summary}
 
     reply = {
-        "built": bool(profiles.get("applied") and layout.get("applied")), "network": net, "networkCommitted": True,
+        "built": bool(profiles.get("applied") and layout.get("applied")
+                      and core.get("afterCommitSucceeded") is not False
+                      and profiles.get("afterCommitSucceeded") is not False
+                      and layout.get("afterCommitSucceeded") is not False), "network": net, "networkCommitted": True,
         "target": target, "request_id": request_id, "stages": stages,
         **summary,
         "coverCheck": _cover_check(target, net, o["cover"], plan, pieces),

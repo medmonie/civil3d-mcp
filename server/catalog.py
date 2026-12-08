@@ -1021,8 +1021,9 @@ EDIT_GROUPS: dict[str, Group] = {
                                {"profile_view": "", "band_set?": "a band set name, or auto (as profile_view_create); "
                                 "imported with Civil 3D's own band-set import; profile data bands left without data get the alignment's first profile",
                                 "rows?": "with band_set: data per imported row [{location?: bottom|top (default bottom), index: from 0, profile1?, profile2?, network?, gap?: mm}, ...]",
-                                "readd_vertical_geometry?": "with band_set: re-add the vertical-geometry rows after the last other row, "
-                                "because imported ones draw no labels (default true when Civil 3D's import was used)",
+                                "readd_vertical_geometry?": "with band_set: re-add the rows from the first vertical-geometry row to the end, in order, "
+                                "because imported vertical-geometry rows draw no labels; each keeps its style, profiles, data and settings (default true when Civil 3D's import was used). "
+                                "After an import every row also gets the band set's show-labels back (labelsRestored), which the import turns off",
                                 "bottom?": "[{type: profile_data|pipe_network|horizontal_geometry|vertical_geometry, style, "
                                 "profile1?, profile2?, network?: gravity network (pipe_network bands), gap?: mm, label_start?, label_end?}, ...]",
                                 "top?": "same"}),
@@ -1438,11 +1439,6 @@ def compact() -> bool:
     return detail() == "compact"
 
 
-def _first_clause(summary: str, limit: int = 70) -> str:
-    text = summary.split(". ")[0].split(": ")[0].rstrip(".")
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
-
-
 def _first_sentence(summary: str, limit: int = 90) -> str:
     text = summary.split(". ")[0].rstrip(".")
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
@@ -1548,12 +1544,15 @@ def help_data(topic: str | None = None, *, include_edits: bool = True) -> dict:
             data.update(edit=edit, editOperations=full(EDIT_OPS))
         return data
     if "," in topic:   # several topics in one call
-        merged: dict = {}
-        for t in [x.strip() for x in topic.split(",") if x.strip()][:40]:
-            merged.update(help_data(t, include_edits=include_edits))
-        return merged
-    title = topic.strip().strip("[]").strip().casefold()
-    if title and topic.strip() not in READ_ACTIONS and topic.strip() not in EDIT_OPS and topic.strip() not in LOCAL_ACTIONS:
+        parts = [x.strip() for x in topic.split(",") if x.strip()][:40]
+        if parts:
+            merged: dict = {}
+            for t in parts:
+                merged.update(help_data(t, include_edits=include_edits))
+            return merged
+    clean = topic.strip()
+    title = clean.strip("[]").strip().casefold()
+    if title and clean not in READ_ACTIONS and clean not in EDIT_OPS and clean not in LOCAL_ACTIONS:
         # A group title as printed in the tool description: what each entry of the group does (the index has no
         # summaries). Read and edit groups can share a title; parameters come from help with the names.
         found: dict = {}
@@ -1565,16 +1564,16 @@ def help_data(topic: str | None = None, *, include_edits: bool = True) -> dict:
                 if name.casefold() == title:
                     found[key] = {entry: summary for entry, (summary, _) in group.items()}
         if found:
-            return {f"[{topic.strip().strip('[]').strip()}]": {
+            return {f"[{clean.strip('[]').strip()}]": {
                 **found, "next": "help with topic=<name> (several: comma-separated) gives every parameter of an entry."}}
-    if include_edits and topic == "edit":
+    if include_edits and clean == "edit":
         return {"edit": {**edit, "operations": full(EDIT_OPS)}}
     if include_edits:
         entries += ((EDIT_OPS, "edit operation (use inside action 'edit')"),)
     for group, kind in entries:
-        if topic in group:
-            summary, params = group[topic]
-            return {topic: {"summary": summary, "params": params, "kind": kind}}
+        if clean in group:
+            summary, params = group[clean]
+            return {clean: {"summary": summary, "params": params, "kind": kind}}
     groups = sorted({*READ_GROUPS, "QA / help", *(EDIT_GROUPS if include_edits else ())})
     raise ValueError(f"Unknown help topic '{topic}'. Pass an action or edit operation name, or one of the group titles: "
                      + ", ".join(f"[{g}]" for g in groups) + ".")

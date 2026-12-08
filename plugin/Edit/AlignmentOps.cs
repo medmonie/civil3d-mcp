@@ -387,7 +387,9 @@ internal static class AlignmentOps
                 report.Add(new { location = location.ToString().ToLowerInvariant(), type = item.BandType.ToString(),
                                  style = Styles.NameOf(c.Tr, item.BandStyleId),
                                  profile1 = Safe(() => item.Profile1Id.IsNull ? null : ((CivilDb.Profile)c.Tr.GetObject(item.Profile1Id, OpenMode.ForRead)).Name),
-                                 profile2 = Safe(() => item.Profile2Id.IsNull ? null : ((CivilDb.Profile)c.Tr.GetObject(item.Profile2Id, OpenMode.ForRead)).Name) });
+                                 profile2 = Safe(() => item.Profile2Id.IsNull ? null : ((CivilDb.Profile)c.Tr.GetObject(item.Profile2Id, OpenMode.ForRead)).Name),
+                                 showLabels = Safe(() => item.ShowLabels), labelStart = Safe(() => item.LabelAtStartStation),
+                                 labelEnd = Safe(() => item.LabelAtEndStation) });
             }
             if (!changed) continue;
             if (location == Autodesk.Civil.BandLocationType.Bottom) pv.Bands.SetBottomBandItems(items);

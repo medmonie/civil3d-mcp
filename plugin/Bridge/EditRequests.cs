@@ -72,6 +72,8 @@ internal static class EditRequests
                 existing.State = "pending";
                 existing.Error = null;
                 existing.Retryable = false;
+                existing.Applied = null;
+                existing.AfterCommitSucceeded = null;
                 entry = existing;
             }
             else

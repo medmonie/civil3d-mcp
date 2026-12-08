@@ -233,35 +233,104 @@ internal static class StyleOps
         }
     }
 
-    /// <summary>
-    /// Removes the vertical-geometry rows that come after the last other row and adds them again with the same style,
-    /// profiles and gap: rows that arrive through ImportBandSetStyle draw no labels until then (seen on Civil 3D 2027).
-    /// RemoveAt + Add only; reordering with Swap failed live ("not valid due to the current state of the object"), so a
-    /// vertical-geometry row with other rows after it is left as it is, with a warning.
-    /// </summary>
-    private static int ReaddTrailingVerticalGeometry(EditContext c, CivilDb.ProfileViewBandItemCollection items, string where)
+    /// <summary>Sets ShowLabels of each imported row back to the band set's value; returns how many rows changed.</summary>
+    private static int RestoreShowLabels(CivilStyles.ProfileViewBandSetStyle set, Autodesk.Civil.BandLocationType loc,
+                                         CivilDb.ProfileViewBandItemCollection items)
     {
-        int lastOther = -1;
+        var defs = loc == Autodesk.Civil.BandLocationType.Bottom ? set.GetBottomBandSetItems() : set.GetTopBandSetItems();
+        if (defs.Count != items.Count) return 0;   // not the set's rows one for one: leave them
+        int n = 0;
         for (int i = 0; i < items.Count; i++)
-            if (items[i].BandType != Autodesk.Civil.BandType.VerticalGeometry) lastOther = i;
-        for (int i = 0; i <= lastOther; i++)
-            if (items[i].BandType == Autodesk.Civil.BandType.VerticalGeometry)
-                c.Warn($"profile_view_bands: {where} row {i} (vertical geometry) has other rows after it and was not re-added; check that it labels.");
-        var tail = new List<(ObjectId style, ObjectId p1, ObjectId p2, double gap)>();
-        for (int i = lastOther + 1; i < items.Count; i++)
-            tail.Add((items[i].BandStyleId, items[i].Profile1Id, items[i].Profile2Id, items[i].Gap));
-        while (items.Count > lastOther + 1) items.RemoveAt(lastOther + 1);
+        {
+            if (defs[i].BandType != items[i].BandType || defs[i].ShowLabels == items[i].ShowLabels) continue;
+            items[i].ShowLabels = defs[i].ShowLabels;
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Removes the rows from the first vertical-geometry row to the end and adds them again in the same order, each with
+    /// everything it carried (style, profiles, data source, gap, label settings): vertical-geometry rows that arrive
+    /// through ImportBandSetStyle draw no labels until they are added again (seen live on Civil 3D 2027, also when the
+    /// row's ShowLabels is on). RemoveAt + Add only; reordering with Swap fails ("not valid due to the current state of
+    /// the object"), which is why the rows after a vertical-geometry row are re-added with it. Returns the rows re-added.
+    /// </summary>
+    private static int ReaddVerticalGeometry(EditContext c, CivilDb.ProfileViewBandItemCollection items, string where)
+    {
+        int first = -1;
+        for (int i = 0; i < items.Count && first < 0; i++)
+            if (items[i].BandType == Autodesk.Civil.BandType.VerticalGeometry) first = i;
+        if (first < 0) return 0;
+        var tail = new List<VgRow>();
+        for (int i = first; i < items.Count; i++) tail.Add(VgRow.Of(items[i]));
+        while (items.Count > first) items.RemoveAt(first);
         foreach (var t in tail)
         {
-            items.Add(t.style);
-            var fresh = items[items.Count - 1];
-            if (!t.p1.IsNull) fresh.Profile1Id = t.p1;
-            var p2 = !t.p2.IsNull ? t.p2 : t.p1;   // a vertical-geometry band reads one profile
-            if (!p2.IsNull) fresh.Profile2Id = p2;
-            fresh.Gap = t.gap;
-            fresh.ShowLabels = true;
+            items.Add(t.Style);
+            t.ApplyTo(items[items.Count - 1], c, where);
         }
         return tail.Count;
+    }
+
+    /// <summary>The settings of a band row, read before the row is removed and set on its new copy.</summary>
+    private sealed class VgRow
+    {
+        public ObjectId Style, P1, P2, Source;
+        public Autodesk.Civil.BandType Type;
+        // A setting this row type does not carry throws when read ("not valid due to the current state of the object",
+        // e.g. label at start on a geometry band): it is left null and not set on the new row.
+        public double Gap;
+        public double? Major, Minor, Weeding, StaggerHeight;
+        public bool? ShowLabels, AtStart, AtEnd;
+        public CivilStyles.StaggerLabelType? Stagger;
+        public object? Points;   // GeometryPointSelector<ProfilePointType>
+
+        public static VgRow Of(CivilDb.ProfileViewBandItem it) => new VgRow
+        {
+            Style = it.BandStyleId, P1 = it.Profile1Id, P2 = it.Profile2Id, Gap = it.Gap, Type = it.BandType,
+            Source = TryId(() => it.DataSourceId),
+            Major = TryV(() => it.MajorInterval), Minor = TryV(() => it.MinorInterval), Weeding = TryV(() => it.Weeding),
+            StaggerHeight = TryV(() => it.StaggerLineHeight), ShowLabels = TryV(() => it.ShowLabels),
+            AtStart = TryV(() => it.LabelAtStartStation), AtEnd = TryV(() => it.LabelAtEndStation), Stagger = TryV(() => it.StaggerLabel),
+            Points = Try(() => (object)it.GetVerticalGeometryPointsOptions()),
+        };
+
+        public void ApplyTo(CivilDb.ProfileViewBandItem it, EditContext c, string where)
+        {
+            if (!P1.IsNull) it.Profile1Id = P1;
+            var p2 = !P2.IsNull ? P2 : (Type == Autodesk.Civil.BandType.VerticalGeometry ? P1 : P2);   // a vertical-geometry band reads one profile
+            if (!p2.IsNull) it.Profile2Id = p2;
+            var failed = new List<string>();
+            void Set(string name, Action a) { try { a(); } catch { failed.Add(name); } }
+            if (!Source.IsNull && TryId(() => it.DataSourceId) != Source) Set("data_source", () => it.DataSourceId = Source);
+            Set("gap", () => it.Gap = Gap);
+            // Only a value that differs from the new row's is set: Civil 3D refuses some setters (e.g. stagger) on
+            // row types that do not use them, even with the value the row already has.
+            void SetIf<T>(string name, T? want, Func<T> get, Action<T> set) where T : struct
+            {
+                if (want is not T w) return;
+                try { if (get().Equals(w)) return; } catch { }
+                Set(name, () => set(w));
+            }
+            SetIf("show_labels", ShowLabels, () => it.ShowLabels, v => it.ShowLabels = v);
+            SetIf("label_start", AtStart, () => it.LabelAtStartStation, v => it.LabelAtStartStation = v);
+            SetIf("label_end", AtEnd, () => it.LabelAtEndStation, v => it.LabelAtEndStation = v);
+            SetIf("major_interval", Major, () => it.MajorInterval, v => it.MajorInterval = v);
+            SetIf("minor_interval", Minor, () => it.MinorInterval, v => it.MinorInterval = v);
+            SetIf("weeding", Weeding, () => it.Weeding, v => it.Weeding = v);
+            SetIf("stagger", Stagger, () => it.StaggerLabel, v => it.StaggerLabel = v);
+            if (Stagger != CivilStyles.StaggerLabelType.None)   // the line height is unused, and refused, without stagger
+                SetIf("stagger_height", StaggerHeight, () => it.StaggerLineHeight, v => it.StaggerLineHeight = v);
+            if (Points is Autodesk.Civil.GeometryPointSelector<Autodesk.Civil.ProfilePointType> sel)
+                Set("geometry_points", () => it.SetVerticalGeometryPointsOptions(sel));
+            if (failed.Count > 0)
+                c.Warn($"profile_view_bands: a re-added {where} {Type} row kept its style and profile, but not: {string.Join(", ", failed)}.");
+        }
+
+        private static T? Try<T>(Func<T> f) where T : class { try { return f(); } catch { return null; } }
+        private static ObjectId TryId(Func<ObjectId> f) { try { return f(); } catch { return ObjectId.Null; } }
+        private static T? TryV<T>(Func<T> f) where T : struct { try { return f(); } catch { return null; } }
     }
 
     private static object ProfileViewBands(EditContext c, JsonElement p)
@@ -286,13 +355,18 @@ internal static class StyleOps
             // Data per row after the import, e.g. a different profile pair on the second profile data band.
             var rows = Has(p, "rows") ? ArrParam(p, "rows", 40) : new List<JsonElement>();
             bool readdVg = BoolParam(p, "readd_vertical_geometry") ?? method == "import";
-            int readded = 0;
+            int readded = 0, labelsRestored = 0;
             foreach (var loc in new[] { Autodesk.Civil.BandLocationType.Bottom, Autodesk.Civil.BandLocationType.Top })
             {
                 string where = loc == Autodesk.Civil.BandLocationType.Bottom ? "bottom" : "top";
                 var mine = rows.Where(r => (StrParam(r, "location") ?? "bottom").Equals(where, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (mine.Count == 0 && !readdVg) continue;
                 var items = loc == Autodesk.Civil.BandLocationType.Bottom ? pv.Bands.GetBottomBandItems() : pv.Bands.GetTopBandItems();
+                // Civil 3D 2027's import leaves rows with ShowLabels off where the band set has it on (seen live on
+                // vertical-geometry rows of "Profile Data with Geometry and Superelevation"), so those rows draw no
+                // labels. The band set's own value is set back, row by row; the import keeps the set's rows in order.
+                int restored = method == "import" ? RestoreShowLabels(set, loc, items) : 0;
+                labelsRestored += restored;
+                if (mine.Count == 0 && !readdVg && restored == 0) continue;
                 foreach (var r in mine)
                 {
                     int idx = (int)NeedDbl(r, "index");
@@ -303,14 +377,14 @@ internal static class StyleOps
                     if (StrParam(r, "network") is string n) item.DataSourceId = FindPipeNetwork(c.Civ, c.Tr, n).ObjectId;
                     if (DblParam(r, "gap") is double gap) item.Gap = gap / 1000.0;
                 }
-                int again = readdVg ? ReaddTrailingVerticalGeometry(c, items, where) : 0;
+                int again = readdVg ? ReaddVerticalGeometry(c, items, where) : 0;
                 readded += again;
-                if (mine.Count == 0 && again == 0) continue;   // nothing changed: leave the imported rows as they are
+                if (mine.Count == 0 && again == 0 && restored == 0) continue;   // nothing changed: leave the imported rows as they are
                 if (loc == Autodesk.Civil.BandLocationType.Bottom) pv.Bands.SetBottomBandItems(items); else pv.Bands.SetTopBandItems(items);
             }
             var imported = AlignmentOps.FillBandData(c, pv, alignment);
             if (imported.Count == 0) throw new ArgumentException($"profile_view_bands: band set '{set.Name}' has no bands.");
-            return new { profileView = pv.Name, bandSet = set.Name, method, verticalGeometryRowsReadded = readded, bands = imported };
+            return new { profileView = pv.Name, bandSet = set.Name, method, verticalGeometryRowsReadded = readded, labelsRestored, bands = imported };
         }
         foreach (var (param, location) in new[] { ("bottom", Autodesk.Civil.BandLocationType.Bottom), ("top", Autodesk.Civil.BandLocationType.Top) })
         {

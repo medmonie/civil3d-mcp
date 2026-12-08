@@ -1,6 +1,6 @@
 Civil 3D MCP bridge - quick install (Civil 3D 2024 / 2025 / 2027)
 
-Needed on this PC: Autodesk Civil 3D 2024, 2025 or 2027 and an MCP client (Claude Desktop, ChatGPT desktop or Codex).
+Needed on this PC: Autodesk Civil 3D 2024, 2025 or 2027 and an MCP client (Claude Desktop, ChatGPT desktop, Codex, or Gemini CLI / Gemini Code Assist / Antigravity).
 The package includes the MCP server. Python and the .NET SDK are only needed to build it from source.
 
 1. Close Civil 3D and quit Claude Desktop completely (tray icon > Quit). install.bat stops while Claude runs, because
@@ -8,9 +8,10 @@ The package includes the MCP server. Python and the .NET SDK are only needed to 
 2. Double-click install.bat. It installs the Civil 3D plug-in and prints the MCP server's full path.
    Do not use "Run as administrator": it installs per user, for the account signed in to this desktop.
    It also adds the civil3d server to Claude Desktop (6.x: %LOCALAPPDATA%\Claude-Data\claude_*, plus the classic and
-   older Store locations) and Codex, keeping your other servers (sap2000, revit ...) and backing each file up first.
+   older Store locations), Codex, and Gemini (~/.gemini/settings.json; for Antigravity ~/.gemini/config/mcp_config.json
+   and ~/.gemini/antigravity/mcp_config.json when those folders exist), keeping your other servers (sap2000, revit ...) and backing each file up first.
    It lists what it changed; the log is install_result.txt next to install.bat.
-3. Start Claude Desktop / Codex again. If install.bat listed a client as FAILED or not installed, connect it by hand
+3. Start Claude Desktop / Codex / Gemini again. If install.bat listed a client as FAILED or not installed, connect it by hand
    to the printed server path:
    - Claude Desktop: Settings > Developer > Edit Config. Merge the "civil3d" entry from
      claude_desktop_config_snippet.json (saved next to the server) into the existing "mcpServers" block - do not
@@ -18,6 +19,10 @@ The package includes the MCP server. Python and the .NET SDK are only needed to 
    - ChatGPT desktop: Settings > MCP servers > Add server. Name it civil3d, choose STDIO, command = the server
      path, no arguments. If civil3d already exists, update its command. Save and restart as prompted.
    - Codex: add codex_mcp_config_snippet.toml to ~/.codex/config.toml.
+   - Gemini CLI / Gemini Code Assist: merge gemini_mcp_config_snippet.json into ~/.gemini/settings.json (or run
+     gemini mcp add -s user -e C3D_MCP_SPLIT=1 civil3d "<server path>"), then verify with /mcp.
+   - Google Antigravity: merge gemini_mcp_config_snippet.json into ~/.gemini/config/mcp_config.json
+     (older IDE versions: ~/.gemini/antigravity/mcp_config.json).
 4. Start Civil 3D and open a drawing. Confirm the publisher/path if Civil 3D asks whether to load the plug-in.
 5. Run MCPSTATUS in the Civil 3D command line. It should say the bridge is listening.
 6. In a local chat with the server enabled, ask "Ping Civil 3D and tell me which drawing is open."
@@ -29,4 +34,4 @@ Permissions
 
 To use ChatGPT in a browser or cloud chat, follow the Secure MCP Tunnel setup in README.md.
 Updating: close Civil 3D and the MCP client, run the new install.bat, then reopen both.
-Uninstall: quit Claude Desktop, run uninstall.bat (it also removes the civil3d entry from Claude Desktop and Codex).
+Uninstall: quit Claude Desktop, run uninstall.bat (it also removes the civil3d entry from Claude Desktop, Codex, and Gemini).

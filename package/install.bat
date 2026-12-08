@@ -1,6 +1,6 @@
 @echo off
 rem Civil 3D MCP installer: the plugin bundle (Civil 3D 2024 / 2025 / 2027) and the server exe, then the "civil3d" entry
-rem in Claude Desktop and Codex (done by the server exe itself, no PowerShell script). Log: install_result.txt
+rem in Claude Desktop, Codex, and Gemini (done by the server exe itself, no PowerShell script). Log: install_result.txt
 setlocal
 cd /d "%~dp0"
 set "LOG=%~dp0install_result.txt"
@@ -58,6 +58,16 @@ set "SNIP=%C3D_INSTALL_DIR%\claude_desktop_config_snippet.json"
 >> "%SNIP%" echo     "civil3d": { "command": "%C3D_INSTALL_DIR:\=\\%\\c3d-mcp-server.exe" }
 >> "%SNIP%" echo   }
 >> "%SNIP%" echo }
+
+set "C3D_GEMINI_SNIP=%C3D_INSTALL_DIR%\gemini_mcp_config_snippet.json"
+> "%C3D_GEMINI_SNIP%" echo {
+>> "%C3D_GEMINI_SNIP%" echo   "mcpServers": {
+>> "%C3D_GEMINI_SNIP%" echo     "civil3d": {
+>> "%C3D_GEMINI_SNIP%" echo       "command": "%C3D_INSTALL_DIR:\=\\%\\c3d-mcp-server.exe",
+>> "%C3D_GEMINI_SNIP%" echo       "env": { "C3D_MCP_SPLIT": "1" }
+>> "%C3D_GEMINI_SNIP%" echo     }
+>> "%C3D_GEMINI_SNIP%" echo   }
+>> "%C3D_GEMINI_SNIP%" echo }
 echo.
 echo Installed. Plugin: %BUNDLE%
 echo Server:  "%C3D_INSTALL_DIR%\c3d-mcp-server.exe"
@@ -73,10 +83,12 @@ echo CLIENTS exit %CRC% >> "%LOG%"
 if not "%CRC%"=="0" echo   Some client settings could not be changed: add the snippets below by hand.
 echo RESULT=OK >> "%LOG%"
 echo.
-echo   Start Claude Desktop / Codex again to load the server.
+echo   Start Claude Desktop / Codex / Gemini again to load the server.
 echo   If a client above says FAILED or not installed, add the block by hand:
 echo     Claude Desktop: Settings ^> Developer ^> Edit Config, merge "%SNIP%" into mcpServers
 echo     Codex: add "%C3D_CODEX_SNIP%" to ~/.codex/config.toml
+echo     Gemini CLI / Code Assist: merge "%C3D_GEMINI_SNIP%" into ~/.gemini/settings.json (or run: gemini mcp add -s user -e C3D_MCP_SPLIT=1 civil3d "%C3D_INSTALL_DIR%\c3d-mcp-server.exe")
+echo     Google Antigravity: merge "%C3D_GEMINI_SNIP%" into ~/.gemini/config/mcp_config.json
 echo   ChatGPT desktop: Settings ^> MCP servers ^> Add server, name civil3d, STDIO,
 echo                   command = the server path above. Save and restart as prompted.
 echo.

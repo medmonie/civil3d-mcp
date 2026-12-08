@@ -7,7 +7,8 @@ Same rules as the plugin (plugin/Core/FilePolicy.cs), so a client meets one boun
   - when %LOCALAPPDATA%\C3dMcpBridge\policy.json exists,
         {"allowedRoots": ["D:\\Projects", "\\\\server\\share\\jobs"]}
     the file must lie under one of those folders. A policy file that cannot be read as that JSON refuses every file
-    (fail closed).
+    (fail closed). A network path on a share that no root names is refused before the path is resolved, because
+    resolving it contacts the server; without a policy file network paths are allowed.
 
 Files larger than MAX_INPUT_BYTES are refused before they are parsed, and readers stop at MAX_ROWS rows: both run in a
 worker thread that cannot be interrupted once it is inside the parser.
@@ -68,13 +69,34 @@ def allowed_roots() -> list[Path] | None:
 
 
 def _is_device(text: str) -> bool:
-    t = text.replace("/", "\\")
+    t = text.lstrip().replace("/", "\\")
     return t.startswith("\\\\?\\") or t.startswith("\\\\.\\")
+
+
+def _is_network(text: str) -> bool:
+    t = text.lstrip().replace("/", "\\")
+    return t.startswith("\\\\") and not _is_device(t)
+
+
+def _share(text: str) -> str | None:
+    """'\\\\server\\share' of a network path in lower case, read from the text only; None for a local or mapped-drive path."""
+    t = text.lstrip().replace("/", "\\")
+    if not t.startswith("\\\\") or _is_device(t):
+        return None
+    parts = [p for p in t[2:].split("\\") if p]
+    return ("\\\\" + parts[0] + "\\" + parts[1]).lower() if len(parts) >= 2 else None
 
 
 def _under(path: Path, folder: Path) -> bool:
     p, f = os.path.normcase(str(path)), os.path.normcase(str(folder)).rstrip("\\/")
     return p == f or (p.startswith(f) and len(p) > len(f) and p[len(f)] in "\\/")
+
+
+def _resolve_root(folder: Path) -> Path:
+    try:
+        return folder.resolve()
+    except OSError:
+        return Path(os.path.abspath(folder))
 
 
 def readable(text: object, what: str) -> Path:
@@ -83,7 +105,19 @@ def readable(text: object, what: str) -> Path:
         raise ValueError(f"Give {what}.")
     if _is_device(text):
         raise ValueError(f"{what}: device paths are not accepted.")
-    given = Path(text).expanduser()
+    if ":" in text[2:]:
+        raise ValueError(f"{what}: alternate data streams are not accepted.")
+    # resolve() asks a network path's server about the folders, and Windows signs in to it. With a policy file, a
+    # network path that is not on a root's share (also a bare \\server\ that names no share) is refused before that, as
+    # written, so no outside host is contacted. Checked before is_absolute(): whether \\server\ counts as absolute
+    # differs between Python versions.
+    if _is_network(text):
+        share = _share(text)
+        early_roots = allowed_roots()
+        if early_roots is not None and (share is None or not any(_share(str(r)) == share for r in early_roots)):
+            raise ValueError(f"{what}: {text} is outside the folders this PC allows for MCP "
+                             f"({'; '.join(str(r) for r in early_roots)}). The user can change them in {policy_file()}.")
+    given = Path(text)
     if not given.is_absolute():
         raise ValueError(f"{what}: give a full path such as C:\\Projects\\export.xlsx (got '{text}').")
     # Resolve links and '..' before comparing, so a link inside an allowed folder cannot point outside it.
@@ -91,11 +125,15 @@ def readable(text: object, what: str) -> Path:
         path = given.resolve()
     except OSError as exc:
         raise ValueError(f"{what}: '{text}' is not a usable path ({exc}).") from None
+    if ":" in str(path)[2:]:
+        raise ValueError(f"{what}: alternate data streams are not accepted.")
     folder = _data_folder()
-    if folder is not None and _under(path, Path(os.path.abspath(folder))):
+    if folder is not None and _under(path, _resolve_root(folder)):
         raise ValueError(f"{what}: the bridge's own folder is not available to MCP clients.")
     roots = allowed_roots()
-    if roots is not None and not any(_under(path, r.resolve()) for r in roots):
+    # Every root is resolved, also one on another share: a file named through a mapped drive (Z:\jobs\a.xlsx) resolves
+    # to its \\server\share form and must still match a root written that way. The roots are the user's own choice.
+    if roots is not None and not any(_under(path, _resolve_root(r)) for r in roots):
         raise ValueError(f"{what}: {path} is outside the folders this PC allows for MCP "
                          f"({'; '.join(str(r) for r in roots)}). The user can change them in {policy_file()}.")
     if not path.is_file():

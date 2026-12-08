@@ -76,8 +76,21 @@ internal static class Program
             () => Task.FromResult<object>(new { applied = false, permission = "not granted" }));
         if (!Status(permissionDenied).GetProperty("retryable").GetBoolean())
             throw new Exception("A refused permission was marked terminal.");
+        // Retrying a permission-refused edit that then fails with an uncertain exception must NOT retain stale applied=false.
+        var permissionThenUncertain = Guid.NewGuid();
+        await EditRequests.RunAsync(permissionThenUncertain, target, args,
+            () => Task.FromResult<object>(new { applied = false, permission = "not granted" }));
+        try
+        {
+            await EditRequests.RunAsync(permissionThenUncertain, target, args, () => throw new InvalidOperationException("mid-edit crash"));
+            throw new Exception("Expected mid-edit crash.");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "mid-edit crash") { }
+        var ptuStatus = Status(permissionThenUncertain);
+        if (ptuStatus.GetProperty("retryable").GetBoolean() || ptuStatus.GetProperty("applied").ValueKind != JsonValueKind.Null)
+            throw new Exception("Retried permission-refused edit kept stale applied=false after an uncertain failure.");
         await EditRequests.RunAsync(permissionDenied, target, args, Commit);
-        for (int i = 5; i < 8192; i++)
+        for (int i = 6; i < 8192; i++)
             await EditRequests.RunAsync(Guid.NewGuid(), target, args, Commit);
         try
         {
@@ -86,7 +99,7 @@ internal static class Program
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("history")) { }
         await EditRequests.RunAsync(first, target, args, Commit);
-        if (executions != 8191 || Status(first).GetProperty("state").GetString() != "completed")
+        if (executions != 8190 || Status(first).GetProperty("state").GetString() != "completed")
             throw new Exception("The oldest ID did not retain its replay protection.");
         Console.WriteLine("Actual EditRequests.cs passed capacity, first-ID replay, queue/busy/permission retries, and uncertain-outcome tests.");
     }

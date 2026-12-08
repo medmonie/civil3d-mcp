@@ -5,7 +5,7 @@ The default `civil3d(action, params)` tool reads and edits. Edits require permis
 Pass --read-only to expose only `civil3d_read`.
 
 Set C3D_MCP_SPLIT=1 to expose separate read and edit tools in a regular session.
---configure-clients [exe] / --remove-clients add or remove civil3d in Claude Desktop and Codex (install.bat).
+--configure-clients [exe] / --remove-clients add or remove civil3d in Claude Desktop, Codex, and Gemini (install.bat).
 --run-chatgpt-tunnel starts OpenAI's tunnel-client with this server, read-only (ChatGPT in a browser).
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ import functools
 import json
 import os
 import sys
+import urllib.parse
 from threading import Event
 from typing import Any, Callable
 
@@ -67,10 +68,14 @@ def _write_result(action: str, result: dict[str, Any]) -> dict[str, Any] | CallT
                   or (result.get("applied") is False and result.get("dryRun") is not True))
     else:
         core = result.get("core") or {}
+        finish = result.get("finish") or {}
+        after_commit_failed = (core.get("afterCommitSucceeded") is False
+                               or finish.get("afterCommitSucceeded") is False)
         successful_dry_run = (result.get("dryRun") is True and core.get("dryRun") is True
                               and "failedAt" not in core and not core.get("error")
+                              and core.get("state") != "error"
                               and core.get("permission") != "not granted")
-        failed = result.get("built") is False and result.get("pending") is not True and not successful_dry_run
+        failed = after_commit_failed or (result.get("built") is False and result.get("pending") is not True and not successful_dry_run)
     if not failed:
         return result
     return CallToolResult(isError=True, structuredContent=result, content=[TextContent(type="text", text=_text(result))])
@@ -94,28 +99,36 @@ FILE_PARAMS = frozenset({"path", "file", "folder", "template", "manholes_csv", "
 _remote = False   # set by --remote: the client is not on this PC (ChatGPT through the tunnel)
 
 
+MAX_FILE_PARAM_DEPTH = 8
+
+
 def _file_params(value: Any, depth: int = 0) -> list[str]:
     """Names of the file parameters a request carries (also inside edit operations)."""
-    if depth > 4:
-        return []
+    if depth > MAX_FILE_PARAM_DEPTH:
+        raise ValueError("Request parameters are nested too deeply for remote file-policy inspection.")
     if isinstance(value, dict):
         found = [k for k, v in value.items() if k in FILE_PARAMS and isinstance(v, str) and v.strip()]
         for v in value.values():
-            found += _file_params(v, depth + 1)
+            if isinstance(v, (dict, list)):
+                found += _file_params(v, depth + 1)
         return found
     if isinstance(value, list):
-        return [k for item in value[:MAX_OPERATIONS] for k in _file_params(item, depth + 1)]
+        found = []
+        for item in value:
+            if isinstance(item, (dict, list)):
+                found += _file_params(item, depth + 1)
+        return found
     return []
 
 
-def _remote_file_guard(name: str, params: dict[str, Any]) -> None:
+def _remote_file_guard(name: str, params: dict[str, Any], *, remote: bool | None = None) -> None:
     """A remote client may name files only inside the folders this PC allows (policy.json).
 
     A client on this PC acts as its user. A cloud chat does not: without a boundary it could ask for any drawing or
     workbook the Windows user can open (inspect_file, list_entities path, the import checks) and take the content away.
     The open drawing stays readable; the plugin and filepolicy.py enforce the folders once the policy exists.
     """
-    if not _remote:
+    if not (_remote if remote is None else remote):
         return
     named = sorted(set(_file_params(params)))
     if named and filepolicy.allowed_roots() is None:
@@ -149,7 +162,7 @@ _FAMILIES = (("sewergems_check", "sewergems_import", "band_table_refresh"), ("wa
 
 def _local_params(name: str) -> frozenset[str]:
     family = next((f for f in _FAMILIES if name in f), (name,))
-    accepted: set[str] = {"target", "request_id", "dry_run"}
+    accepted: set[str] = {"target"}
     for member in family:
         accepted |= catalog.accepted_params(member)
     module = {"sewergems": sewergems, "watergems": watergems}.get(name.split("_")[0])
@@ -157,9 +170,13 @@ def _local_params(name: str) -> frozenset[str]:
     return frozenset(accepted)
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
 def _lenient() -> bool:
     """C3D_MCP_LENIENT=1: unknown parameter names are ignored again, as up to 0.28.0."""
-    return os.environ.get("C3D_MCP_LENIENT", "").strip().lower() in ("1", "true", "yes")
+    return _env_flag("C3D_MCP_LENIENT")
 
 
 def _known_params(what: str, given: dict[str, Any], accepted: frozenset[str]) -> None:
@@ -181,13 +198,13 @@ def _check_layer_names(params: dict[str, Any]) -> Any:
 
 
 def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allow_edit: bool,
-              *, include_edit_help: bool = True) -> Any:
+              *, include_edit_help: bool = True, remote: bool | None = None) -> Any:
     if params is None:
         params = {}
     if not isinstance(params, dict):
         raise ValueError("params must be an object, e.g. {\"network_name\": \"W-01\"}.")
     name = (action or "").strip()
-    _remote_file_guard(name, params)
+    _remote_file_guard(name, params, remote=remote)
 
     if name == "edit":
         if not allow_edit:
@@ -289,12 +306,12 @@ async def _off_loop(ctx: Context | None, work: Callable[[], Any]) -> Any:
     return result
 
 
-READ_ONLY = ToolAnnotations(title="Civil 3D (read)", readOnlyHint=True, destructiveHint=False, openWorldHint=True)
+READ_ONLY = ToolAnnotations(title="Civil 3D (read)", readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 READ_WRITE = ToolAnnotations(title="Civil 3D", readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+EDIT_ONLY = ToolAnnotations(title="Civil 3D (edit)", readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+IMPORT_ONLY = ToolAnnotations(title="Civil 3D (import)", readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
 
 def create_server(*, read_only: bool = False, remote: bool = False) -> FastMCP:
-    global _remote
-    _remote = remote
     # WARNING: at the default INFO the SDK writes a line per request to stderr, which the client keeps in its log file.
     mcp = FastMCP("civil3d", log_level="WARNING")
     # FastMCP (1.x) takes no version, so initialize reported the SDK's version ("1.30.0", or "unknown" in the packaged
@@ -302,32 +319,35 @@ def create_server(*, read_only: bool = False, remote: bool = False) -> FastMCP:
     low_level = getattr(mcp, "_mcp_server", None)
     if low_level is not None and hasattr(low_level, "version"):
         low_level.version = __version__
-    split = os.environ.get("C3D_MCP_SPLIT", "").strip() in ("1", "true", "yes")
+    split = _env_flag("C3D_MCP_SPLIT")
 
     if read_only or split:
         @mcp.tool(name="civil3d_read", description=catalog.tool_description("read"), annotations=READ_ONLY)
         async def civil3d_read(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
             return _reply(await _off_loop(ctx, functools.partial(
-                _dispatch, action, params, allow_read=True, allow_edit=False, include_edit_help=not read_only)))
+                _dispatch, action, params, allow_read=True, allow_edit=False,
+                include_edit_help=not read_only, remote=remote)))
 
     if not read_only and split:
-        @mcp.tool(name="civil3d_edit", description=catalog.tool_description("edit"), annotations=READ_WRITE)
+        @mcp.tool(name="civil3d_edit", description=catalog.tool_description("edit"), annotations=EDIT_ONLY)
         async def civil3d_edit(operations: list[dict[str, Any]], target: DrawingTarget, request_id: str, ctx: Context,
                                dry_run: StrictBool = False) -> Any:
             return _reply(await _off_loop(ctx, functools.partial(
                 _dispatch, "edit", {"operations": operations, "target": target, "request_id": request_id, "dry_run": dry_run},
-                allow_read=False, allow_edit=True)))
+                allow_read=False, allow_edit=True, remote=remote)))
 
-        @mcp.tool(name="civil3d_import", description=catalog.tool_description("import"), annotations=READ_WRITE)
+        @mcp.tool(name="civil3d_import", description=catalog.tool_description("import"), annotations=IMPORT_ONLY)
         async def civil3d_import(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
-            if action not in catalog.IMPORT_ACTIONS:
+            if (action or "").strip() not in catalog.IMPORT_ACTIONS:
                 raise ValueError(f"civil3d_import runs {', '.join(sorted(catalog.IMPORT_ACTIONS))} only.")
-            return _reply(await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=False, allow_edit=True)))
+            return _reply(await _off_loop(ctx, functools.partial(
+                _dispatch, action, params, allow_read=False, allow_edit=True, remote=remote)))
 
     if not read_only and not split:
         @mcp.tool(name="civil3d", description=catalog.tool_description("all"), annotations=READ_WRITE)
         async def civil3d(action: str, ctx: Context, params: dict[str, Any] | None = None) -> Any:
-            return _reply(await _off_loop(ctx, functools.partial(_dispatch, action, params, allow_read=True, allow_edit=True)))
+            return _reply(await _off_loop(ctx, functools.partial(
+                _dispatch, action, params, allow_read=True, allow_edit=True, remote=remote)))
 
     _refuse_extra_arguments(mcp)
     _register_resources(mcp, include_edits=not read_only)
@@ -378,7 +398,7 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
     @mcp.resource("civil3d://help/{topic}", name="civil3d-help-topic", mime_type="application/json",
                   description="One action's or edit operation's summary and parameters (several names: comma-separated).")
     def help_topic(topic: str) -> str:
-        return json.dumps(catalog.help_data(topic, include_edits=include_edits), ensure_ascii=False)
+        return json.dumps(catalog.help_data(urllib.parse.unquote(topic), include_edits=include_edits), ensure_ascii=False)
 
     @mcp.resource("civil3d://drawing", name="civil3d-drawing", mime_type="application/json",
                   description="The drawing open in Civil 3D now: path, units, object counts, drawing target (get_drawing_info).")
@@ -391,7 +411,7 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
 
 
 MIN_SDK = (1, 23)
-__version__ = "0.29.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
+__version__ = "0.30.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
 
 
 def _require_sdk() -> None:
@@ -432,8 +452,8 @@ if __name__ == "__main__":
     parser.add_argument("--remote", action="store_true",
                         help="The client is not on this PC (a tunnel): files can be named only inside policy.json's allowedRoots.")
     parser.add_argument("--configure-clients", nargs="?", const="", metavar="COMMAND",
-                        help="add civil3d to Claude Desktop and Codex (COMMAND: path of the installed server; default this one)")
-    parser.add_argument("--remove-clients", action="store_true", help="remove civil3d from Claude Desktop and Codex")
+                        help="add civil3d to Claude Desktop, Codex, and Gemini (COMMAND: path of the installed server; default this one)")
+    parser.add_argument("--remove-clients", action="store_true", help="remove civil3d from Claude Desktop, Codex, and Gemini")
     parser.add_argument("--run-chatgpt-tunnel", action="store_true",
                         help="run OpenAI's tunnel-client with this server, read-only, for ChatGPT in a browser")
     cli, unknown = parser.parse_known_args()

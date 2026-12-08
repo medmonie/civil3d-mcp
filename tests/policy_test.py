@@ -49,8 +49,11 @@ def file_policy() -> None:
         assert filepolicy.readable(str(good), "path") == good.resolve()
         assert filepolicy.readable(str(bad), "path") == bad.resolve()
         refused(lambda: filepolicy.readable("export.csv", "path"), "full path")
+        refused(lambda: filepolicy.readable("~/export.csv", "path"), "full path")
         refused(lambda: filepolicy.readable(None, "path"), "give path")
         refused(lambda: filepolicy.readable("\\\\.\\C:\\x.csv", "path"), "device")
+        refused(lambda: filepolicy.readable(" \\\\.\\C:\\x.csv", "path"), "device")
+        refused(lambda: filepolicy.readable(str(good) + ":hidden", "path"), "alternate data stream")
         refused(lambda: filepolicy.readable(str(token), "path"), "bridge's own folder")
         refused(lambda: filepolicy.readable(str(inside / "missing.csv"), "path"), "not found")
 
@@ -62,6 +65,40 @@ def file_policy() -> None:
         sibling = Path(tmp, "jobs-old"); sibling.mkdir()
         (sibling / "export.csv").write_text("x", encoding="utf-8")
         refused(lambda: filepolicy.readable(str(sibling / "export.csv"), "path"), "outside the folders")   # not a prefix match
+
+        # a network path on a share no root names is refused before resolve(), which would contact its server
+        policy.write_text(json.dumps({"allowedRoots": [str(inside), "//allowed/share/jobs"]}), encoding="utf-8")
+        contacted: list[str] = []
+        real_resolve = Path.resolve
+        real_is_file = Path.is_file
+        def spy(self, *a, **k):
+            if str(self).startswith(("//", "\\\\")):
+                contacted.append(str(self))
+                return self   # do not send real SMB traffic to fake test hosts on Windows
+            return real_resolve(self, *a, **k)
+        def spy_is_file(self, *a, **k):
+            if str(self).startswith(("//", "\\\\")):
+                return False
+            return real_is_file(self, *a, **k)
+        Path.resolve = spy
+        Path.is_file = spy_is_file
+        try:
+            refused(lambda: filepolicy.readable("//outside/x~1/a.csv", "path"), "outside the folders")
+            refused(lambda: filepolicy.readable("//OUTSIDE/share/a.csv", "path"), "outside the folders")
+            for bare in ("\\\\outside\\", "//outside/", "//outside"):   # a server without a share
+                refused(lambda: filepolicy.readable(bare, "path"), "outside the folders")
+            assert contacted == [], contacted
+            # same share: the usual check. Windows compares names without case ("not found"); Linux does not (outside).
+            refused(lambda: filepolicy.readable("//Allowed/Share/jobs/missing.csv", "path"),
+                    *(("not found",) if os.name == "nt" else ()))
+            assert contacted, "a listed share goes on to the usual check"
+            assert filepolicy._share("\\\\Srv\\Share\\a\\b.dwg") == "\\\\srv\\share"
+            assert filepolicy._share("C:\\x\\y.dwg") is None and filepolicy._share("\\\\srv") is None
+            policy.unlink()
+            refused(lambda: filepolicy.readable("//nopolicy/share/missing.csv", "path"), "not found")   # no policy: allowed as before
+        finally:
+            Path.resolve = real_resolve
+            Path.is_file = real_is_file
 
         # an unusable policy refuses everything
         for text in ("{not json", json.dumps({"allowedRoots": []}), json.dumps({"allowedRoots": ["relative"]}), json.dumps([1])):
@@ -85,7 +122,7 @@ def file_policy() -> None:
             refused(lambda: list(filepolicy.bounded(range(4), "t")), "more than 3 rows")
         finally:
             filepolicy.MAX_INPUT_BYTES, filepolicy.MAX_ROWS = old_bytes, old_rows
-    print("file policy ok: roots, '..', sibling folders, bridge folder, device paths, broken policy, size and row limits")
+    print("file policy ok: roots, '..', sibling folders, unlisted network shares refused before contact, bridge folder, device paths, broken policy, size and row limits")
 
 
 class SlowBridge:
@@ -102,25 +139,28 @@ class SlowBridge:
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self) -> None:
-        conn, _ = self.sock.accept()
-        with conn:
-            request = json.loads(conn.makefile("rb").readline())
-            if self.behaviour == "drip":
-                # one byte every 0.2 s: each recv succeeds, so only a whole-call deadline can end the wait
-                reply = json.dumps({"id": request["id"], "ok": True, "result": {"x": "y" * 400}}).encode()
-                try:
-                    for b in reply:
-                        conn.sendall(bytes([b]))
-                        time.sleep(0.2)
-                except OSError:
-                    self.closed_by_client.set()
-            else:   # silent
-                conn.settimeout(30)
-                try:
-                    if conn.recv(1) == b"":
+        try:
+            conn, _ = self.sock.accept()
+            with conn:
+                request = json.loads(conn.makefile("rb").readline())
+                if self.behaviour == "drip":
+                    # one byte every 0.2 s: each recv succeeds, so only a whole-call deadline can end the wait
+                    reply = json.dumps({"id": request["id"], "ok": True, "result": {"x": "y" * 400}}).encode()
+                    try:
+                        for b in reply:
+                            conn.sendall(bytes([b]))
+                            time.sleep(0.2)
+                    except OSError:
                         self.closed_by_client.set()
-                except OSError:
-                    self.closed_by_client.set()
+                else:   # silent
+                    conn.settimeout(30)
+                    try:
+                        if conn.recv(1) == b"":
+                            self.closed_by_client.set()
+                    except OSError:
+                        self.closed_by_client.set()
+        finally:
+            self.sock.close()
 
 
 def deadline_and_cancellation() -> None:
@@ -250,6 +290,15 @@ def remote_guard() -> None:
                                    ("edit", {"operations": [{"op": "pay_items_set", "pay_item_file": {"path": "C:\\x\\p.csv", "categorization": "C:\\x\\c.xml"}}]}),
                                    ("edit", {"operations": [{"op": "quantity_report", "path": "C:\\x\\r.html", "stylesheet": "C:\\x\\s.xsl"}]})):
                 refused(lambda: server._dispatch(action, params, True, True), "remote client", "policy.json")
+            # deeply nested payload in remote mode fails closed instead of silently skipping inspection
+            deep: dict[str, object] = {"path": "C:\\Users\\x\\secret.dwg"}
+            for _ in range(10):
+                deep = {"nested": deep}
+            refused(lambda: server._dispatch("edit", deep, True, True), "nested too deeply")
+            # pp_sheets_create refuses dry_run both at dispatch and inside sheets.build
+            refused(lambda: server._dispatch("pp_sheets_create", {"template": "C:\\x\\t.dwg", "dry_run": True}, True, True, remote=False), "unknown parameter", "dry_run")
+            import sheets
+            refused(lambda: sheets.build({"template": "C:\\x\\t.dwg", "dry_run": True}), "does not support dry_run")
             # no file named: the request goes on to the bridge (which is not running here)
             refused(lambda: server._dispatch("list_layers", {"limit": 5}, True, False), "not reachable")
             refused(lambda: server._dispatch("list_catchments", {"flow_path": True}, True, False), "not reachable")

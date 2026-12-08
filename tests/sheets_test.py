@@ -223,6 +223,25 @@ def main() -> None:
         else:
             raise AssertionError("A sheet stage must have a bounded retry search.")
         assert bridge.call_count == sheets.MAX_STAGE_ATTEMPTS
+    # plan_margin=0 must not fall back to 0.1 via truthiness
+    zero_margin_fake = Fake([], [{"name": "A", "extents": {"min": [0, 0, 0], "max": [337.5, 100, 0]}}])
+    with patch.object(sheets, "call", side_effect=zero_margin_fake):
+        p0 = sheets.plan_sheets({"template": "t.dwg", "sheets": [{"lines": ["A"]}], "plan_margin": 0}, TARGET)
+        p1 = sheets.plan_sheets({"template": "t.dwg", "sheets": [{"lines": ["A"]}], "plan_margin": 0.1}, TARGET)
+        # 337.5 m exactly fits 675 mm viewport at 1:500 with 0 margin; with 0.1 margin (405 m) it bumps to 1:600.
+        assert p0["sheets"][0]["planScale"] == 500 and p1["sheets"][0]["planScale"] == 600, (p0["sheets"][0], p1["sheets"][0])
+        # whole numbers written as floats are still accepted; anything else is refused by name
+        pf = sheets.plan_sheets({"template": "t.dwg", "sheets": [{"lines": ["A"]}], "plan_margin": 0,
+                                 "plan_scales": [500.0, 1000.0], "first_sheet": 2.0}, TARGET)
+        assert pf["sheets"][0]["planScale"] == 500, pf["sheets"][0]
+        for bad in ({"plan_scales": [0]}, {"plan_scales": [500.5]}, {"plan_scales": []}, {"first_sheet": True},
+                    {"plan_margin": -1}, {"max_length": "500"}):
+            try:
+                sheets.plan_sheets({"template": "t.dwg", "sheets": [{"lines": ["A"]}], **bad}, TARGET)
+            except ValueError as exc:
+                assert next(iter(bad)) in str(exc), (bad, exc)
+            else:
+                raise AssertionError(f"accepted {bad}")
     print("coverage, station-specific plans, missing viewports, bounded edits and lost-reply resume ok")
     print("\nALL OK")
 

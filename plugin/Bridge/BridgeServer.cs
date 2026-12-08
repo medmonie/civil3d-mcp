@@ -82,15 +82,32 @@ internal static class BridgeServer
     private static void WriteAtomically(string file, string text)
     {
         Directory.CreateDirectory(BridgeInfo.DataFolder);
-        string temp = file + "." + Environment.ProcessId + ".tmp";
-        File.WriteAllText(temp, text);
-        if (File.Exists(file)) File.Replace(temp, file, null);
-        else File.Move(temp, file);
+        string temp = file + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, text);
+#if NETFRAMEWORK
+            if (File.Exists(file)) File.Replace(temp, file, null);
+            else File.Move(temp, file);
+#else
+            File.Move(temp, file, overwrite: true);
+#endif
+        }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best effort */ }
+        }
     }
 
     private static bool Alive(int pid)
     {
-        try { using var pr = System.Diagnostics.Process.GetProcessById(pid); return !pr.HasExited; }
+        try
+        {
+            using var pr = System.Diagnostics.Process.GetProcessById(pid);
+            if (pr.HasExited) return false;
+            // Guard against Windows PID reuse after a crash: only treat another AutoCAD / Civil 3D process as alive.
+            return string.Equals(pr.ProcessName, "acad", StringComparison.OrdinalIgnoreCase);
+        }
         catch { return false; }
     }
 
@@ -222,7 +239,8 @@ internal static class BridgeServer
                 var utf8 = new UTF8Encoding(false);
                 using var stream = client.GetStream();
                 using var writer = new StreamWriter(stream, utf8) { AutoFlush = true, NewLine = "\n" };
-                var lines = new LineReader(new StreamReader(stream, utf8));
+                using var reader = new StreamReader(stream, utf8);
+                var lines = new LineReader(reader);
 
                 string? line;
                 while (!ct.IsCancellationRequested && (line = await lines.ReadLineAsync(ct)) != null)

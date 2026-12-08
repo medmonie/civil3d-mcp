@@ -17,7 +17,8 @@ namespace C3dMcpBridge;
 /// file to the workbooks it reads (server/filepolicy.py).
 ///
 /// 8.3 short names (C:\PROGRA~1, C3DMCP~1) are expanded before the comparison, so a short name cannot step around the
-/// bridge folder or a protected folder.
+/// bridge folder or a protected folder. Expanding a network path contacts its server, so with policy.json a network path
+/// on a share that no root names is refused first, as written; without policy.json network paths are allowed.
 ///
 /// Not covered: a junction or symbolic link inside an allowed root that points outside it. Apart from short names,
 /// paths are compared as written after normalisation, not resolved to their final target.
@@ -69,13 +70,25 @@ internal static class FilePolicy
         // .NET Framework maps reserved names (CON, NUL, COM1 ...) to \\.\ here.
         if (IsDevicePath(full)) throw new ArgumentException($"{op}: '{path}' names a device, not a file.");
         if (full.IndexOf(':', 2) >= 0) throw new ArgumentException($"{op}: alternate data streams are not accepted.");
+
+        var roots = Roots(out string? error);
+        if (error != null) throw new InvalidOperationException($"{op}: file access is refused because {error}");
+        // Expanding short names (LongForm) asks the server whether the folder exists, and Windows signs in to it. With
+        // a policy.json, any network path (including a bare \\server\ without a share) not on a root's share is refused
+        // before that, as written, so no outside host is contacted.
+        if (roots != null && IsNetworkPath(full))
+        {
+            string? share = Share(full);
+            if (share == null || !roots.Any(r => string.Equals(Share(r), share, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException(
+                    $"{op}: {full} is outside the folders this PC allows for MCP ({string.Join("; ", roots)}). " +
+                    $"The user can change them in {PolicyFile}.");
+        }
         full = LongForm(full);
 
         if (Under(full, BridgeInfo.DataFolder))
             throw new InvalidOperationException($"{op}: the bridge's own folder is not available to MCP clients.");
 
-        var roots = Roots(out string? error);
-        if (error != null) throw new InvalidOperationException($"{op}: file access is refused because {error}");
         if (roots != null && !roots.Any(r => Under(full, r)))
             throw new InvalidOperationException(
                 $"{op}: {full} is outside the folders this PC allows for MCP ({string.Join("; ", roots)}). " +
@@ -90,6 +103,17 @@ internal static class FilePolicy
                     throw new InvalidOperationException($"{op}: nothing is written under {folder}.");
         }
         return full;
+    }
+
+    private static bool IsNetworkPath(string path) =>
+        path.Length >= 2 && (path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/') && !IsDevicePath(path);
+
+    /// <summary>\\server\share of a network path (as written, nothing contacted); null for a local or mapped-drive path.</summary>
+    internal static string? Share(string path)
+    {
+        if (path.Length < 3 || (path[0] != '\\' && path[0] != '/') || (path[1] != '\\' && path[1] != '/')) return null;
+        var parts = path.Substring(2).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 ? "\\\\" + parts[0] + "\\" + parts[1] : null;
     }
 
     private static bool IsDevicePath(string path) =>

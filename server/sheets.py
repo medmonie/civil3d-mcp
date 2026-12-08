@@ -36,8 +36,25 @@ MAX_STAGE_ATTEMPTS = 8
 
 # --------------------------------------------------------------------------- the template
 
-def _num(v: Any) -> float:
-    return float(v)
+def _finite_number(value: Any, name: str, default: float, *, allow_zero: bool = False) -> float:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"'{name}' must be a number.")
+    number = float(value)
+    if not math.isfinite(number) or (number < 0 if allow_zero else number <= 0):
+        raise ValueError(f"'{name}' must be {'non-negative' if allow_zero else 'positive'} and finite.")
+    return number
+
+
+def _positive_int(value: Any, name: str, default: int) -> int:
+    if value is None:
+        return default
+    if isinstance(value, float) and value.is_integer():   # 500.0, as some clients write whole numbers
+        value = int(value)
+    if isinstance(value, bool) or type(value) is not int or value < 1:
+        raise ValueError(f"'{name}' must be a positive whole number.")
+    return value
 
 
 def template(params: dict[str, Any], target: Any) -> dict[str, Any]:
@@ -141,9 +158,7 @@ def plan_sheets(params: dict[str, Any], target: Any) -> dict[str, Any]:
     t = template(params, target)
     unit_mm = _unit_mm(target)
     profile_w, profile_h = _model_size(t["profile"])
-    max_length = float(params.get("max_length", 500))
-    if not math.isfinite(max_length) or max_length <= 0:
-        raise ValueError("max_length must be positive and finite.")
+    max_length = _finite_number(params.get("max_length"), "max_length", 500.0)
     twist = math.radians(t["profile"].get("twistDeg", 0))
     cosine, sine = abs(math.cos(twist)), abs(math.sin(twist))
 
@@ -208,15 +223,21 @@ def plan_sheets(params: dict[str, Any], target: Any) -> dict[str, Any]:
         given = params.get("sheets") or []
         if not given:
             raise ValueError("mode 'rows' needs 'sheets': [{\"lines\": [...], \"plan_window\"?: [xmin, ymin, xmax, ymax]}, ...].")
-        spacing = float(params.get("row_spacing") or 500)
+        spacing = _finite_number(params.get("row_spacing"), "row_spacing", 500.0)
         first = params.get("first_row_center") or t["profile"]["viewCenter"]
         for k, s in enumerate(given):
             sheets.append({"profileCenter": [first[0], first[1] - k * spacing], "lines": list(s.get("lines") or []),
                            "planWindow": s.get("plan_window")})
 
     # plan area of each sheet: the sheet's alignments (or the window given), fitted at a standard scale
-    scales = sorted(int(x) for x in (params.get("plan_scales") or STANDARD_SCALES))
-    margin = float(params.get("plan_margin") or 0.1)
+    raw_scales = params.get("plan_scales")
+    if raw_scales is None:
+        scales = list(STANDARD_SCALES)
+    else:
+        if not isinstance(raw_scales, list) or not raw_scales:
+            raise ValueError("'plan_scales' must be a non-empty list of positive whole numbers.")
+        scales = sorted(_positive_int(x, "plan_scales", 0) for x in raw_scales)
+    margin = _finite_number(params.get("plan_margin"), "plan_margin", 0.1, allow_zero=True)
     plan_mode = params.get("plan") or "fit"
     for s in sheets:
         window = s.pop("planWindow", None)
@@ -235,8 +256,8 @@ def plan_sheets(params: dict[str, Any], target: Any) -> dict[str, Any]:
             if plan_mode == "fit":
                 notes.append(f"sheet with {', '.join(s['lines']) or 'no lines'}: no alignment found for the plan; the template's plan area is kept.")
 
-    first_no = int(params.get("first_sheet") or 1)
-    total = int(params.get("total_sheets") or (first_no - 1 + len(sheets)))
+    first_no = _positive_int(params.get("first_sheet"), "first_sheet", 1)
+    total = _positive_int(params.get("total_sheets"), "total_sheets", first_no - 1 + len(sheets))
     width = max(2, len(str(total)))
     prefix = params.get("layout_prefix") or ""
     for i, s in enumerate(sheets):
@@ -393,6 +414,8 @@ def _stage(target, stage_id, workflow, operations):
 
 
 def build(params: dict[str, Any]) -> dict[str, Any]:
+    if params.get("dry_run"):
+        raise ValueError("pp_sheets_create does not support dry_run; use pp_sheets_plan to preview without changing the drawing.")
     target = drawing_target(params)
     root = UUID(edit_request_id(params))
     p = plan_sheets(params, target)

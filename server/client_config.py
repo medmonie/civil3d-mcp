@@ -7,15 +7,18 @@
 Done in Python rather than PowerShell: company Group Policy often blocks PowerShell scripts. Every file is backed up,
 merged (other servers such as sap2000 and revit, and other settings, are kept), written, then read back to confirm.
 An existing civil3d entry keeps its env and the --read-only flag; other args (e.g. a server.py path left from a
-source install, which the exe refuses) are removed. Codex also gets
-env C3D_MCP_SPLIT = "1" (separate civil3d_read / civil3d_edit tools) unless the entry already sets it.
+source install, which the exe refuses) are removed. Codex, Gemini CLI / Gemini Code Assist, and Antigravity also get
+env C3D_MCP_SPLIT = "1" (separate civil3d_read / civil3d_edit / civil3d_import tools) unless the entry already sets it.
 Exit code 0 when every client found was handled.
 
 Claude Desktop reads its settings from one of:
   %LOCALAPPDATA%\\Claude-Data\\claude_*\\claude_desktop_config.json            Claude Desktop 6.x (the one it reads now)
   %APPDATA%\\Claude\\claude_desktop_config.json                               classic installer (older versions)
   %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\...            Microsoft Store app (older versions)
-All that exist are updated, so the entry is found whichever version runs. Codex: ~/.codex/config.toml.
+All that exist are updated, so the entry is found whichever version runs.
+Codex: ~/.codex/config.toml (or %CODEX_HOME%\\config.toml).
+Gemini CLI / Gemini Code Assist: ~/.gemini/settings.json (or %GEMINI_CLI_HOME%\\.gemini\\settings.json).
+Google Antigravity: ~/.gemini/config/mcp_config.json and ~/.gemini/antigravity/mcp_config.json (when those folders exist).
 Claude Desktop keeps its settings in memory and may write them back over this change: install.bat stops while it runs.
 """
 from __future__ import annotations
@@ -30,6 +33,7 @@ KEY = "civil3d"
 # Arguments the packaged exe understands and an existing entry may keep. Anything else (e.g. the path of server.py left
 # from a source install) would make the exe exit with "unrecognized arguments", so it is dropped.
 KEEP_ARGS = ("--read-only",)
+SPLIT_ENV = {"C3D_MCP_SPLIT": "1"}
 
 
 def _merge_args(previous: object, entry: dict[str, Any]) -> list[str] | None:
@@ -43,6 +47,10 @@ def _merge_args(previous: object, entry: dict[str, Any]) -> list[str] | None:
 def _env(name: str) -> Path | None:
     value = os.environ.get(name)
     return Path(value) if value else None
+
+
+def _home() -> Path:
+    return _env("USERPROFILE") or Path.home()
 
 
 def claude_files() -> list[Path]:
@@ -65,7 +73,21 @@ def claude_files() -> list[Path]:
 
 
 def codex_file() -> Path:
-    return (_env("CODEX_HOME") or ((_env("USERPROFILE") or Path.home()) / ".codex")) / "config.toml"
+    return (_env("CODEX_HOME") or (_home() / ".codex")) / "config.toml"
+
+
+def gemini_file() -> Path:
+    return (_env("GEMINI_CLI_HOME") or _home()) / ".gemini" / "settings.json"
+
+
+def antigravity_files() -> list[Path]:
+    base = _home() / ".gemini"
+    files: list[Path] = []
+    for sub in ("antigravity", "config"):
+        folder = base / sub
+        if folder.is_dir():
+            files.append(folder / "mcp_config.json")
+    return files
 
 
 def _backup(path: Path) -> None:
@@ -85,7 +107,7 @@ def _write(path: Path, text: str) -> None:
             tmp.unlink()
 
 
-def _claude(path: Path, entry: dict[str, Any] | None) -> str:
+def _json_client(path: Path, entry: dict[str, Any] | None, *, default_env: dict[str, str] | None = None) -> str:
     text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
     try:
         config = json.loads(text) if text.strip() else {}
@@ -105,12 +127,20 @@ def _claude(path: Path, entry: dict[str, Any] | None) -> str:
         previous = servers.get(KEY, {})
         if not isinstance(previous, dict):
             raise RuntimeError(f'the existing "{KEY}" entry is not an object; fix it by hand')
-        updated = {**previous, **entry}          # env and other keys of an existing entry are kept
+        updated = {**previous, **entry}          # env, timeout, trust and other keys of an existing entry are kept
         args = _merge_args(previous.get("args"), entry)
         if args is None:
             updated.pop("args", None)
         else:
             updated["args"] = args
+        if default_env:
+            prev_env = previous.get("env")
+            if prev_env is not None and not isinstance(prev_env, dict):
+                raise RuntimeError(f'"env" in the existing "{KEY}" entry is not an object; fix it by hand')
+            entry_env = entry.get("env")
+            if entry_env is not None and not isinstance(entry_env, dict):
+                raise RuntimeError('"env" in the entry must be an object')
+            updated["env"] = {**default_env, **(prev_env or {}), **(entry_env or {})}
         if KEY in servers and updated == previous:
             return "already configured"
         _backup(path)
@@ -123,11 +153,23 @@ def _claude(path: Path, entry: dict[str, Any] | None) -> str:
     return "removed" if entry is None else ("updated" if previous else "added")
 
 
+def _claude(path: Path, entry: dict[str, Any] | None) -> str:
+    return _json_client(path, entry)
+
+
+def _gemini(path: Path, entry: dict[str, Any] | None) -> str:
+    # Gemini CLI / Code Assist / Antigravity approve per tool: separate civil3d_read / civil3d_edit / civil3d_import
+    # tools let reads be allowed without edits (same as Codex). An existing C3D_MCP_SPLIT value is kept.
+    return _json_client(path, entry, default_env=SPLIT_ENV)
+
+
 def _codex(path: Path, entry: dict[str, Any] | None) -> str:
     import tomlkit
     original = path.read_text(encoding="utf-8-sig")
     doc = tomlkit.parse(original)
     servers = doc.get("mcp_servers")
+    if servers is not None and not isinstance(servers, dict):
+        raise RuntimeError('"mcp_servers" is not a table; add the entry by hand')
     if entry is None:
         if servers is None or KEY not in servers:
             return f"no {KEY} entry"
@@ -140,6 +182,8 @@ def _codex(path: Path, entry: dict[str, Any] | None) -> str:
         if target is None:
             target = tomlkit.table()
             servers[KEY] = target
+        elif not isinstance(target, dict):
+            raise RuntimeError(f'the existing "mcp_servers.{KEY}" entry is not a table; fix it by hand')
         target["command"] = entry["command"]     # env and sub-tables of an existing entry are kept
         args = _merge_args(target.get("args"), entry)
         if args is None:
@@ -153,6 +197,8 @@ def _codex(path: Path, entry: dict[str, Any] | None) -> str:
         if env is None:
             env = tomlkit.table()
             target["env"] = env
+        elif not isinstance(env, dict):
+            raise RuntimeError(f'"env" in "mcp_servers.{KEY}" is not a table; fix it by hand')
         if "C3D_MCP_SPLIT" not in env:
             env["C3D_MCP_SPLIT"] = "1"
     revised = tomlkit.dumps(doc)
@@ -166,7 +212,7 @@ def _codex(path: Path, entry: dict[str, Any] | None) -> str:
 
 def run(entry: dict[str, Any] | None) -> int:
     """entry: {"command": ..., "args"?: [...]} to add, or None to remove. Prints one line per client."""
-    failed = 0
+    failed_clients: set[str] = set()
     files = claude_files()
     if not files:
         print("  Claude Desktop: not installed for this user (no Claude folder or app found)")
@@ -174,18 +220,46 @@ def run(entry: dict[str, Any] | None) -> int:
         try:
             print(f"  Claude Desktop: {_claude(path, entry)}: {path}")
         except Exception as exc:  # noqa: BLE001 - report every client, then fail at the end
-            failed += 1
+            failed_clients.add("claude")
             print(f"  Claude Desktop: FAILED: {path}: {exc}")
+
     codex = codex_file()
     if codex.exists():
         try:
             print(f"  Codex: {_codex(codex, entry)}: {codex}")
         except Exception as exc:  # noqa: BLE001
-            failed += 1
+            failed_clients.add("codex")
             print(f"  Codex: FAILED: {codex}: {exc}")
     elif entry is not None:
         print(f"  Codex: not installed for this user (no {codex})")
-    if failed and entry is not None:
-        print("  Add the entry by hand: Claude Desktop > Settings > Developer > Edit Config, inside \"mcpServers\": "
-              + json.dumps({KEY: entry}))
-    return 1 if failed else 0
+
+    gemini = gemini_file()
+    if gemini.exists() or (entry is not None and gemini.parent.is_dir()):
+        try:
+            print(f"  Gemini CLI: {_gemini(gemini, entry)}: {gemini}")
+        except Exception as exc:  # noqa: BLE001
+            failed_clients.add("gemini")
+            print(f"  Gemini CLI: FAILED: {gemini}: {exc}")
+    elif entry is not None:
+        print(f"  Gemini CLI: not installed for this user (no {gemini.parent})")
+
+    for agy in antigravity_files():
+        if entry is None and not agy.exists():
+            continue
+        try:
+            print(f"  Antigravity: {_gemini(agy, entry)}: {agy}")
+        except Exception as exc:  # noqa: BLE001
+            failed_clients.add("gemini")
+            print(f"  Antigravity: FAILED: {agy}: {exc}")
+
+    if failed_clients and entry is not None:
+        if "claude" in failed_clients:
+            print('  Add the entry by hand: Claude Desktop > Settings > Developer > Edit Config, inside "mcpServers": '
+                  + json.dumps({KEY: entry}))
+        if "gemini" in failed_clients:
+            gemini_entry = {**entry, "env": {**SPLIT_ENV, **(entry.get("env") or {})}}
+            print('  Add the entry by hand: Gemini (~/.gemini/settings.json; Antigravity: ~/.gemini/config/mcp_config.json), inside "mcpServers": '
+                  + json.dumps({KEY: gemini_entry}))
+        if "codex" in failed_clients:
+            print(f"  Add the entry by hand: Codex (~/.codex/config.toml), under [mcp_servers.{KEY}]")
+    return 1 if failed_clients else 0

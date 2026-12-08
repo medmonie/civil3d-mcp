@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.30.0
+
+Three patches from Noor Anter (T&I), reviewed and merged with changes.
+
+- **`list_entities` gives the area and centroid of closed polylines** (`areaCentroid`), and of open ones whose ends are
+  within 0.05 drawing units. The sums are taken about the first vertex: on raw map coordinates (about 677 000,
+  815 000) the centroid was off by metres. Arc edges are exact (each adds or removes its circular segment), instead of
+  being taken as chords as in the patch; checked against a densified outline on 400 random shapes, both directions,
+  worst 1.5e-6 m.
+- **`profile_view_bands` with `band_set`: imported vertical-geometry rows draw their labels.** Found live on Civil 3D
+  2027 with "Profile Data with Geometry and Superelevation": the import turns ShowLabels off on rows where the band
+  set has it on, and a vertical-geometry row still draws nothing after ShowLabels is set back, until it is added again.
+  Both are now done: every imported row gets the band set's show-labels back (`labelsRestored`), and the rows from the
+  first vertical-geometry row to the end are removed and added again in order (`verticalGeometryRowsReadded`), each
+  with its style, profiles, data source, gap and label settings. The patch re-added only vertical-geometry rows at the
+  end of the list, so this set (vertical geometry in the middle) was not fixed; reordering with Swap fails in Civil 3D.
+  `readd_vertical_geometry: false` turns the re-adding off. `get_style` on a band set and the `bands` result now report
+  `showLabels`, `labelStart` and `labelEnd` per row. Checked on screen: the band labels draw.
+- **A network path outside `policy.json` is refused before the server is contacted.** With `allowedRoots`, a
+  `\\server\share` path whose share no root names is now refused as written, before short names are expanded
+  (plugin) or the path is resolved (server, `filepolicy.py`): both asked the server about the folder, so Windows signed
+  in to it first. Applies to every operation that takes a path. Without `policy.json` network paths are still allowed
+  (the patch refused them by default; kept as before, as decided).
+
+Gemini's audit and Gemini client support (8 Dec 2026), reviewed and merged with changes. Gemini's own record is
+`docs/GEMINI_AUDIT_AND_INTEGRATION_CHANGES.log`; its last section lists what was changed on review.
+
+- **Gemini CLI, Gemini Code Assist and Google Antigravity are set up by the installer**, like Claude Desktop and Codex:
+  `~/.gemini/settings.json` (or `%GEMINI_CLI_HOME%\.gemini\settings.json`) and, when the folders exist, Antigravity's
+  `~/.gemini/config/mcp_config.json` and `~/.gemini/antigravity/mcp_config.json`. The entry gets
+  `C3D_MCP_SPLIT = "1"` unless it already sets a value; other servers, settings, `env`, `timeout` and `--read-only`
+  are kept, and `uninstall.bat` removes it. `install.bat` also saves `gemini_mcp_config_snippet.json`. The by-hand
+  command is `gemini mcp add -s user ...` (without `-s user` Gemini CLI writes into the current folder's project
+  file). Not tested with a live Gemini or Antigravity client yet.
+- **`pp_sheets_create` refuses `dry_run`.** It was accepted and ignored, so the sheets were made. `pp_sheets_plan` is
+  the preview. Actions that only read (`qa_checks`, `model_compare`, `check_layer_names`, `check_default_names`) no
+  longer accept `request_id` or `dry_run` either.
+- **A retried edit no longer reports a stale `applied: false`.** When a request refused for permission was sent
+  again and then failed with an unknown outcome, `get_edit_status` still said `applied: false`; it now says unknown.
+- **A new Civil 3D takes over `bridge.json` after a crash even when Windows reused the old process number**: the old
+  owner counts as running only if that process is `acad`. The file is written through a uniquely named temporary
+  file that is removed if the write fails.
+- **File policy.** With `allowedRoots`, a network path that names a server but no share (`\\server\`) is refused
+  before the server is contacted (plugin and server). The server's own file check now also refuses alternate data
+  streams (`file.xlsx:name`) and `~`, as the plugin does, and recognises the bridge's folder through a short (8.3)
+  name or a link. A `--remote` request nested deeper than 8 levels is refused instead of passing unchecked.
+- **Imports report a failed after-commit step** (`afterCommitSucceeded: false`) as a failure with the receipt, as
+  `edit` and `pp_sheets_create` already did.
+- **Sheet and import options are checked**: `plan_margin: 0` is kept (it became 0.1), `max_length`, `row_spacing`,
+  `plan_scales`, `first_sheet`, `total_sheets`, `profile_view_gap` and `label_height_mm` are refused when they are
+  not numbers of the expected kind; "Is Active?" and "Is Reversed?" cells are read without surrounding spaces.
+- `civil3d://help/{topic}` decodes `%5B`, `%20` and similar; `C3D_MCP_SPLIT=TRUE` (any case) is accepted; split-mode
+  tools have their own titles (`Civil 3D (edit)`, `Civil 3D (import)`) and `civil3d_read` is marked idempotent;
+  `help` with a topic of only commas is refused instead of returning `{}`.
+- Tests: the cancelled-call test shuts its stand-in bridge down properly (it crashed Python on Windows), the policy
+  test contacts no real server, and both run on Windows and Linux.
+- Not taken from the audit: resolving only the roots on the file's own share. A file named through a mapped drive
+  (`Z:\jobs\a.xlsx`) resolves to `\\server\share\...` and would no longer match a root written in that form.
+
+Verified for the release (8 Dec 2026): laptop `build.bat` 0 errors for 2024 (net48), 2025 and 2027; live in Civil
+3D 2027 `run_noor.bat` 28 / 28 (area and centroid at map coordinates with an arc edge exact to 0.1 mm, band rows),
+`run_v026.bat` 40 / 40, `run_v027.bat` 130 / 130; offline suite and ledger audit pass. Not run live: the sheets tests
+(`run_sheets.bat`, `run_pp_sheets.bat`, which need the office drawings) and a Gemini CLI or Antigravity session.
+
 ## 0.29.0
 
 - **Assembly styles.** `list_styles`, `get_style`, `style_set` and `style_display_set` take kind `assembly`;

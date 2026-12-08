@@ -107,6 +107,15 @@ async def resources():
     check("help topic gives params", "network?" in one["section_labels_add"]["params"])
     two = json.loads((await mcp.read_resource("civil3d://help/profile_labels_add,sheet_index_table"))[0].content)
     check("help topic takes several names", set(two) == {"profile_labels_add", "sheet_index_table"})
+    encoded = json.loads((await mcp.read_resource("civil3d://help/%5BPressure%20networks%5D"))[0].content)
+    check("help topic percent-decodes group titles", "[Pressure networks]" in encoded, str(list(encoded)))
+    os.environ["C3D_MCP_SPLIT"] = "TRUE"
+    try:
+        split_upper = server.create_server()
+        split_names = sorted(t.name for t in await split_upper.list_tools())
+        check("C3D_MCP_SPLIT is case-insensitive", split_names == ["civil3d_edit", "civil3d_import", "civil3d_read"], str(split_names))
+    finally:
+        os.environ.pop("C3D_MCP_SPLIT", None)
     ro_idx = json.loads((await ro.read_resource("civil3d://help"))[0].content)
     check("read-only index hides edits", "editOperations" not in ro_idx)
     try:

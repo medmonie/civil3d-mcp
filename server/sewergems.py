@@ -101,7 +101,7 @@ def _pick(row: dict[str, Any], *names: str) -> Any:
 
 
 def _active(row: dict[str, Any]) -> bool:
-    return str(_pick(row, "is active?") if _pick(row, "is active?") is not None else True).lower() not in ("false", "0")
+    return str(_pick(row, "is active?") if _pick(row, "is active?") is not None else True).strip().lower() not in ("false", "0")
 
 
 def _need_path(text: str | None, what: str) -> Path:
@@ -164,7 +164,7 @@ def read(params: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Conduit labels must be present and unique. Duplicate or empty label '{label}'.")
         pipe_labels.add(label.casefold())
         # SewerGEMS keeps the drawn direction and flags "Is Reversed?" when flow runs stop -> start.
-        if str(_pick(r, "is reversed?")).lower() == "true":
+        if str(_pick(r, "is reversed?")).strip().lower() == "true":
             pipe["start"], pipe["stop"] = pipe["stop"], pipe["start"]
             pipe["inv_start"], pipe["inv_stop"] = pipe["inv_stop"], pipe["inv_start"]
         pipes.append(pipe)
@@ -614,7 +614,13 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
     draw_tables = styled and options["band_table"]
     if not isinstance(draw_tables, bool):
         raise ValueError("'band_table' must be true or false.")
-    gap = float(params.get("profile_view_gap", 30.0))
+    raw_gap = params.get("profile_view_gap")
+    if raw_gap is None:
+        gap = 30.0
+    elif isinstance(raw_gap, bool) or not isinstance(raw_gap, (int, float)):
+        raise ValueError("'profile_view_gap' must be a finite, non-negative distance.")
+    else:
+        gap = float(raw_gap)
     if not math.isfinite(gap) or gap < 0:
         raise ValueError("'profile_view_gap' must be a finite, non-negative distance.")
 
@@ -733,7 +739,9 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
             if not node:
                 continue
             rim, sump = st["rimElevation"], st["sumpElevation"]
-            if (not isinstance(rim, (int, float)) or not isinstance(sump, (int, float)) or
+            if (isinstance(rim, bool) or isinstance(sump, bool) or
+                    not isinstance(rim, (int, float)) or not isinstance(sump, (int, float)) or
+                    not math.isfinite(rim) or not math.isfinite(sump) or
                     abs(rim - node["ground"]) > INVERT_TOLERANCE or abs(sump - node["invert"]) > INVERT_TOLERANCE):
                 mismatches.append(f"{st['name']}: rim {rim} (ground {node['ground']}), sump {sump} (invert {node['invert']})")
     except (BridgeError, ValueError, KeyError, TypeError) as exc:
@@ -743,7 +751,9 @@ def build(params: dict[str, Any]) -> dict[str, Any]:
         return {"built": False, "network": net, "coreApplied": True, "target": target,
                 "request_id": request_id, "finish": finish, "error": error}
 
-    built = finish.get("applied") is True
+    built = (finish.get("applied") is True
+             and core.get("afterCommitSucceeded") is not False
+             and finish.get("afterCommitSucceeded") is not False)
     return {
         "built": built, "network": net, "coreApplied": True, "target": target, "request_id": request_id,
         "finish": finish, "manholes": len(nodes), "pipes": len(pipes), "connections": 2 * len(pipes),
@@ -947,7 +957,7 @@ def band_refresh(params: dict[str, Any]) -> dict[str, Any]:
     if result.get("state") == "pending":
         return {"built": False, "pending": True, "target": target, "request_id": request_id,
                 "note": "This refresh is still running in Civil 3D. Call again later with the same request_id."}
-    applied = result.get("applied") is True
+    applied = result.get("applied") is True and result.get("afterCommitSucceeded") is not False
     nodes = data["nodes"]
     return {
         **receipt, "built": applied, "dryRun": dry_run, "from": data["ends"]["downstream"], "to": data["ends"]["upstream"],

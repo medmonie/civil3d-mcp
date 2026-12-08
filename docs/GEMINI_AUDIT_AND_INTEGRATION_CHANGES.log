@@ -1,0 +1,468 @@
+CIVIL 3D MCP — GEMINI AUDIT FIXES AND INTEGRATION CHANGE LOG
+============================================================
+Date 2026-12-08
+Base release 0.29.0 (changes are unreleased; version not bumped)
+
+Scope
+-----
+This log records every file created, added, removed, or edited during the
+2026-12-08 senior systems & MCP protocol audit and the Gemini client
+integration pass:
+  - Python MCP server (server/)
+  - Civil 3D .NET bridge & core policy (plugin/)
+  - Packaging scripts & documentation (package/, README.md)
+  - Offline test suites & C# ledger audit harness (tests/, tools/)
+
+Paths are relative to the civil3d-mcp project folder. Each section lists what
+was Created, Added, Removed, and Modified, along with Why (referencing the
+audit finding ID or Gemini integration requirement).
+
+Finding / Work Key
+------------------
+  H-1   pp_sheets_create accepted dry_run=true and silently mutated the drawing
+  H-2   filepolicy.py bridge-folder guard bypass via Windows 8.3 short names /
+        symlinks in %LOCALAPPDATA%
+  H-3   Outbound SMB / NTLM contact on bare single-segment UNC paths (\\host\)
+        before allowedRoots refusal (Python & C#)
+  H-4   EditRequests.cs retained stale applied=false after retrying a declined
+        permission entry that subsequently threw an uncertain exception
+  M-1   civil3d://help/{topic} did not percent-decode RFC 6570 URI segments
+  M-2   C3D_MCP_SPLIT env-var check was case-sensitive (omitted .lower())
+  M-3   Shared mutable module global _remote overwritten by create_server()
+  M-4   _file_params() failed open beyond nesting depth 4 in --remote mode
+  M-5   filepolicy.py lacked ADS rejection, leading-whitespace device check,
+        and matched FilePolicy.cs inconsistently due to expanduser()
+  M-6   Multi-stage write actions ignored afterCommitSucceeded=false
+  M-7   Falsy-zero bug (plan_margin=0 -> 0.1) and missing numeric / finiteness
+        / whitespace validation across sheets.py, sewergems.py, watergems.py
+  M-8   BridgeServer.cs TOCTOU & temp-file leak in WriteAtomically, and Windows
+        PID-reuse false positives in Alive(pid)
+  M-9   Windows test failures: fatal 0xc0000008 handle crash in smoke_test.py
+        and Windows backslash / live-SMB hang + socket leak in policy_test.py
+  L-1   Split-mode tool annotation titles collided; READ_ONLY lacked
+        idempotentHint=True; civil3d_import did not .strip() action
+  L-2   catalog.help_data did not strip whitespace and returned {} on ",,,"
+  L-3   Undisposed StreamReader in BridgeServer.HandleClient
+  L-4   client_config._codex lacked table type checks; failure hints printed
+        Claude-only instructions regardless of which client failed
+  C-1   Dead-code removal & JSON client helper consolidation (behavior-preserving)
+  GEM   Add Gemini support (Gemini CLI, Gemini Code Assist, Google Antigravity)
+        on par with Claude Desktop and ChatGPT/Codex
+
+Verification Performed
+----------------------
+  - tests/smoke_test.py (including raw JSON-RPC stdio lifecycle, cancellation,
+    single/declined/split/read-only modes, static checks, and all 9 sub-tests:
+    sewergems_test.py, watergems_test.py, sheets_test.py, policy_test.py,
+    model_compare_test.py, compact_test.py, client_config_test.py,
+    resources_test.py, params_test.py): ALL OK.
+  - tools/ledger_audit/LedgerAudit.csproj (dotnet run): PASSED (including new
+    retried-permission -> uncertain-crash regression test).
+  - tools/typecheck/typecheck.csproj (dotnet build against Civil 3D 2027):
+    0 Error(s), no new warnings.
+  - server/server.py --help: verified CLI option descriptions.
+  - Not run in this session: live Civil 3D session tests, Civil 3D 2024/2025
+    builds (assemblies not installed on this host), and build.bat /
+    build_package.bat packaging of c3d-mcp-server.exe and C3dMcp.zip.
+
+
+CREATED FILES
+=============
+
+01  docs/GEMINI_AUDIT_AND_INTEGRATION_CHANGES.log
+-------------------------------------------------
+Created
+  - This audit and integration change log.
+Why
+  - Requested by the user to record every created, added, removed, and edited
+    item along with its rationale, matching the project's docs/*.log style.
+
+
+MCP SERVER (server/)
+====================
+
+02  server/server.py
+--------------------
+Added
+  - import urllib.parse for RFC 6570 percent-decoding on resource URIs.
+  - MAX_FILE_PARAM_DEPTH = 8 constant for remote file-parameter inspection.
+  - _env_flag(name) helper for consistent case-insensitive boolean env parsing.
+  - Distinct ToolAnnotations constants: EDIT_ONLY ("Civil 3D (edit)") and
+    IMPORT_ONLY ("Civil 3D (import)").
+Removed
+  - Unconditional "request_id" and "dry_run" injection from _local_params().
+  - Global `_remote = remote` mutation inside create_server().
+  - Silent `if depth > 4: return []` fail-open bypass in _file_params().
+Modified
+  - _write_result(): checks afterCommitSucceeded is False on core and finish
+    receipts and core.get("state") != "error" for multi-stage write actions.
+  - _file_params(): skips scalar recursion, traverses full lists (preserving
+    large coordinate/handle read payloads), and raises ValueError (fail closed)
+    when nesting exceeds MAX_FILE_PARAM_DEPTH.
+  - _remote_file_guard() and _dispatch(): accept explicit `remote: bool | None`
+    parameter (bound per server instance in create_server(); falls back to
+    module `_remote` only when `remote is None` for direct unit-test calls).
+  - _local_params(): starts from {"target"} only, letting catalog.py +
+    _FAMILIES determine which local actions accept request_id and dry_run.
+  - _lenient() and create_server() split check: both use _env_flag() so
+    C3D_MCP_SPLIT=TRUE / True / YES work case-insensitively.
+  - READ_ONLY annotation: added idempotentHint=True.
+  - civil3d_edit / civil3d_import: assigned EDIT_ONLY / IMPORT_ONLY annotations
+    and stripped `action` in civil3d_import before checking IMPORT_ACTIONS.
+  - help_topic() resource handler: calls urllib.parse.unquote(topic) before
+    catalog.help_data().
+  - Module docstring and --configure-clients / --remove-clients CLI help text:
+    updated to list Claude Desktop, Codex, and Gemini.
+Why
+  - H-1, M-1, M-2, M-3, M-4, M-6, L-1, GEM.
+
+03  server/filepolicy.py
+------------------------
+Added
+  - _is_network(text): detects any non-device UNC / network path (\\... or //...).
+  - _resolve_root(folder): resolves symlinks and Windows 8.3 short names with
+    an os.path.abspath fallback on OSError.
+Removed
+  - Path(text).expanduser() call in readable().
+  - Unresolved Path(os.path.abspath(folder)) comparison for the bridge folder.
+  - Unfiltered r.resolve() over every root in allowedRoots regardless of share.
+Modified
+  - _is_device() and _share(): apply .lstrip() before prefix checks and exclude
+    device paths from _share().
+  - readable():
+    * Rejects Windows Alternate Data Streams (':' at index >= 2) both before
+      and after Path.resolve().
+    * Rejects bare single-segment UNC paths (e.g. \\outside\) before resolve()
+      whenever policy.json sets allowedRoots.
+    * Resolves _data_folder() via _resolve_root() so 8.3 short names or
+      symlinks in %LOCALAPPDATA% cannot bypass the bridge-folder protection.
+    * Filters allowedRoots by matching _share() before resolving roots so a
+      local file check never contacts an unrelated UNC root.
+Why
+  - H-2, H-3, M-5.
+
+04  server/sheets.py
+--------------------
+Added
+  - _finite_number(value, name, default, *, allow_zero=False) and
+    _positive_int(value, name, default) strict validators.
+  - Explicit dry_run refusal at the entry of build(): raises ValueError
+    directing callers to pp_sheets_plan.
+Removed
+  - Dead unused _num(v) helper.
+Modified
+  - plan_sheets(): validates max_length, row_spacing, plan_margin (preserving
+    0.0 instead of falling back to 0.1 via `or`), plan_scales (non-empty list
+    of positive ints), first_sheet, and total_sheets without bool coercion.
+Why
+  - H-1 (defense in depth under C3D_MCP_LENIENT=1), M-7, C-1.
+
+05  server/sewergems.py
+-----------------------
+Added
+  - Type/bool/None validation for profile_view_gap in build().
+  - bool and math.isfinite() guards on rimElevation and sumpElevation checks.
+  - afterCommitSucceeded is not False checks on core/finish in build() and on
+    result in band_refresh().
+Removed
+  - Bare float(params.get("profile_view_gap", 30.0)) that raised TypeError on
+    None or coerced booleans.
+Modified
+  - _active() and "is reversed?" check: added .strip() before .lower().
+Why
+  - M-6, M-7.
+
+06  server/watergems.py
+-----------------------
+Added
+  - Positive finite non-bool validation for label_height_mm in _options().
+  - afterCommitSucceeded is not False checks on core, profiles, and layout in
+    build().
+Removed
+  - Unvalidated trust of label_height_mm before float() conversion.
+Modified
+  - _active(): added .strip() before .lower().
+Why
+  - M-6, M-7.
+
+07  server/catalog.py
+---------------------
+Added
+  - Whitespace stripping (`clean = topic.strip()`) in help_data() and empty
+    comma-list guard so ",,," falls through to ValueError instead of {}.
+Removed
+  - Dead unused _first_clause() helper.
+Modified
+  - help_data(): uses stripped `clean` consistently for group lookup, "edit",
+    and action/operation lookup.
+Why
+  - L-2, C-1.
+
+08  server/client_config.py
+---------------------------
+Added
+  - SPLIT_ENV = {"C3D_MCP_SPLIT": "1"} shared default split-mode env.
+  - _home() helper, gemini_file() (supporting %GEMINI_CLI_HOME%\.gemini\settings.json
+    and ~/.gemini/settings.json), and antigravity_files() (detecting
+    ~/.gemini/antigravity/mcp_config.json and ~/.gemini/config/mcp_config.json).
+  - _json_client(path, entry, *, default_env=None) shared JSON MCP config
+    reader/merger/backup/atomic-writer/verifier.
+  - _gemini(path, entry) delegating to _json_client(..., default_env=SPLIT_ENV)
+    while preserving explicit user C3D_MCP_SPLIT, other env keys, timeout,
+    trust, --read-only, other servers, and top-level settings.
+  - Table type checks in _codex() for mcp_servers, mcp_servers.civil3d, and env.
+Removed
+  - Duplicated JSON config handling between clients.
+  - Unconditional Claude-only manual fallback hint when another client failed.
+Modified
+  - _claude(): now delegates to _json_client(path, entry).
+  - run(): configures and removes civil3d across Claude Desktop, Codex, Gemini
+    CLI / Code Assist, and Google Antigravity, printing per-client manual
+    fallback hints only for clients that failed.
+  - Module docstring updated with Gemini CLI, Gemini Code Assist, and
+    Antigravity paths and split-mode behavior.
+Why
+  - GEM, L-4, C-1.
+
+
+CIVIL 3D PLUGIN (plugin/)
+=========================
+
+09  plugin/Bridge/EditRequests.cs
+---------------------------------
+Added
+  - `existing.Applied = null;` and `existing.AfterCommitSucceeded = null;` when
+    transitioning a retryable error entry back to `pending`.
+Removed
+  - Retention of stale Applied/AfterCommitSucceeded flags across retry attempts.
+Modified
+  - RunAsync() retry branch.
+Why
+  - H-4: prevents get_edit_status from reporting applied=false after a retried
+    permission-refused request fails with an uncertain mid-edit exception.
+
+10  plugin/Bridge/BridgeServer.cs
+---------------------------------
+Added
+  - Unique per-write `.tmp` suffix (PID + 8-char GUID) and try/finally cleanup
+    in WriteAtomically().
+  - `File.Move(temp, file, overwrite: true)` on .NET 8/10 (keeping
+    #if NETFRAMEWORK File.Replace/File.Move fallback).
+  - Process-name check (`acad`) in Alive(int pid).
+  - `using var reader = new StreamReader(stream, utf8);` in HandleClient().
+Removed
+  - Static temp filename without cleanup and bare unguarded StreamReader
+    allocation.
+Modified
+  - WriteAtomically(), Alive(), HandleClient().
+Why
+  - M-8, L-3.
+
+11  plugin/Core/FilePolicy.cs
+-----------------------------
+Added
+  - IsNetworkPath(string path) helper matching non-device UNC / network paths.
+Removed
+  - Assumption that Share(full) != null covers all network paths.
+Modified
+  - Check(): when policy.json sets allowedRoots and IsNetworkPath(full) is
+    true, refuses immediately before LongForm(full) if Share(full) is null or
+    not listed in allowedRoots.
+Why
+  - H-3.
+
+12  plugin/Core/WriteGate.cs
+----------------------------
+Added
+  - Gemini alongside Claude and ChatGPT in the Civil 3D edit permission dialog.
+Removed
+  - "Claude or ChatGPT"-only wording.
+Modified
+  - Ensure() MessageBox body string.
+Why
+  - GEM: users initiating edits from Gemini recognize the permission prompt.
+
+
+PACKAGING & DOCUMENTATION (package/, README.md)
+===============================================
+
+13  package/install.bat
+-----------------------
+Added
+  - Generation of %LOCALAPPDATA%\C3dMcpBridge\gemini_mcp_config_snippet.json
+    with C3D_MCP_SPLIT="1".
+  - Manual post-install guidance for Gemini CLI / Code Assist (`gemini mcp add`
+    and ~/.gemini/settings.json) and Google Antigravity
+    (~/.gemini/antigravity/mcp_config.json).
+Removed
+  - Claude Desktop + Codex only header/post-install text.
+Modified
+  - Header comments and summary output to include Gemini.
+Why
+  - GEM.
+
+14  package/uninstall.bat
+-------------------------
+Added
+  - Gemini to the removal confirmation line.
+Removed
+  - "Claude Desktop and Codex"-only message.
+Modified
+  - Final echo output.
+Why
+  - GEM.
+
+15  package/INSTALL.txt
+-----------------------
+Added
+  - Gemini CLI, Gemini Code Assist, and Google Antigravity to prerequisites,
+    automatic configuration summary, manual configuration instructions, and
+    uninstall notes.
+Removed
+  - Claude / ChatGPT / Codex only wording.
+Modified
+  - Quick-install guide steps 2, 3, and Uninstall line.
+Why
+  - GEM.
+
+16  README.md
+-------------
+Added
+  - Gemini CLI / Gemini Code Assist / Google Antigravity section under
+    "Connect your MCP client" (JSON snippet, `gemini mcp add` command, `/mcp`
+    verification, C3D_MCP_SPLIT="1" explanation).
+  - Source-checkout JSON snippet for Gemini under Option B.
+Removed
+  - Claude / ChatGPT / Codex only mentions in intro, diagram, Option A,
+    Permissions table, and Uninstall section.
+Modified
+  - Architecture diagram, Option A, Option B, Uninstall, and Permissions table
+    to include Gemini as a first-class supported MCP client.
+Why
+  - GEM.
+
+
+TESTS & AUDIT HARNESS (tests/, tools/)
+======================================
+
+17  tests/smoke_test.py
+-----------------------
+Added
+  - try/finally calling `bridge.shutdown()` and `server_thread.join(timeout=5)`
+    in cancelled_calls_keep_the_server().
+Removed
+  - Closing Bridge's listening socket while serve_forever() remained active in
+    select().
+Modified
+  - cancelled_calls_keep_the_server() teardown block.
+Why
+  - M-9: fixes fatal Windows 0xc0000008 (STATUS_INVALID_HANDLE) process crash
+    under Python 3.15.
+
+18  tests/policy_test.py
+------------------------
+Added
+  - Assertions covering ~/ relative path refusal, leading-whitespace device
+    path refusal, Windows ADS (`:hidden`) refusal, bare single-segment UNC path
+    (`\\outside\`) refusal before resolve(), remote deep-nesting fail-closed
+    refusal, and pp_sheets_create dry_run refusal (both dispatch & sheets.build).
+  - try/finally closing `self.sock` in SlowBridge.serve().
+  - Synthetic UNC spy handling in Path.resolve and Path.is_file to prevent real
+    outbound SMB timeouts on Windows during offline tests.
+Removed
+  - Linux-only `str(self).startswith("//")` check that failed on Windows paths.
+  - Listening socket leak in SlowBridge.
+Modified
+  - file_policy(), SlowBridge.serve(), and remote_guard().
+Why
+  - H-1, H-3, M-4, M-5, M-9.
+
+19  tests/client_config_test.py
+-------------------------------
+Added
+  - Full offline test coverage for Gemini CLI (~/.gemini/settings.json),
+    GEMINI_CLI_HOME override, explicit C3D_MCP_SPLIT="0" preservation,
+    preserving theme/timeout/env/--read-only/other servers, dropping stale
+    server.py args, Google Antigravity (~/.gemini/antigravity/mcp_config.json),
+    source-install retention across all three client families, idempotency, and
+    --remove-clients cleanup.
+Removed
+  - Claude + Codex only assertions.
+Modified
+  - Existing checks extended to verify Gemini CLI and Antigravity alongside
+    Claude Desktop and Codex.
+Why
+  - GEM.
+
+20  tests/resources_test.py
+---------------------------
+Added
+  - Regression test for percent-encoded resource URI
+    `civil3d://help/%5BPressure%20networks%5D`.
+  - Regression test for case-insensitive `C3D_MCP_SPLIT=TRUE`.
+Removed
+  - None.
+Modified
+  - resources() async test function.
+Why
+  - M-1, M-2.
+
+21  tests/sheets_test.py
+------------------------
+Added
+  - Regression test verifying `plan_margin=0` produces 1:500 while
+    `plan_margin=0.1` produces 1:600 (proving 0 is no longer overwritten by 0.1).
+Removed
+  - None.
+Modified
+  - main().
+Why
+  - M-7.
+
+22  tools/ledger_audit/Program.cs
+---------------------------------
+Added
+  - Regression test verifying that retrying a permission-refused request which
+    then throws mid-edit leaves `retryable == false` and `applied == null`
+    (not stale `false`).
+Removed
+  - None.
+Modified
+  - Main() capacity loop index/count adjusted for the additional test entry.
+Why
+  - H-4.
+
+
+REVIEW ON INTEGRATION (Claude, 2026-12-08)
+==========================================
+Every item above was checked against the code before it was merged into the working tree
+(Desktop\CIVIL 3D MCP\civil3d-mcp). Taken as written unless listed here.
+
+Changed
+  - server/filepolicy.py (H-3): the network-path refusal now runs before the is_absolute() check. Whether a bare
+    \\server\ counts as absolute differs between Python versions, so the refusal reason did too.
+  - server/filepolicy.py (H-3): the "resolve only the roots on this path's share" filter was NOT taken. A file named
+    through a mapped drive (Z:\jobs\a.xlsx) resolves to \\server\share\jobs\a.xlsx, and with the filter it no longer
+    matched a root written as \\server\share\jobs. All roots are resolved as before (they are the user's own choice);
+    _resolve_root() is kept for the OSError fallback.
+  - server/sheets.py (M-7): plan_scales / first_sheet / total_sheets also accept whole numbers written as floats
+    (500.0), which int() accepted before.
+  - plugin/Bridge/BridgeServer.cs (M-8): Substring(0, 8) instead of the range operator [..8] (same result; no
+    dependence on the Range polyfill in the Civil 3D 2024 / net48 build).
+  - tests/policy_test.py: the bare-server test uses \\outside\, //outside/ and //outside; the same-share test expects
+    "not found" on Windows only (Linux compares names with case). The suite failed on Linux as delivered.
+  - package/install.bat, package/INSTALL.txt, README.md (GEM): "gemini mcp add" needs "-s user" (its default scope is
+    the project file of the current folder); Antigravity's documented global file is ~/.gemini/config/mcp_config.json
+    (the antigravity folder is the older IDE location), named first; README notes Antigravity's 180 s tool timeout.
+
+Verified here
+  - tests/smoke_test.py with all 9 sub-suites: ALL OK (Linux, Python 3.13, MCP SDK 1.30.0).
+  - tools/ledger_audit: passes; with the H-4 fix removed the new test fails (the finding is real).
+  - tools/typecheck against the Civil 3D 2027 and 2025 assemblies: 0 errors, the same warnings as before;
+    2024 assemblies: the one known error (SwapPartSize) only.
+  - M-1 confirmed: MCP SDK 1.30.0 does not decode the URI template value. H-1 confirmed: dry_run was accepted
+    and ignored by pp_sheets_create.
+
+Not verified
+  - The real build (build.bat: 2024 net48 / 2025 / 2027), build_package.bat, and live tests in Civil 3D.
+  - A live Gemini CLI, Gemini Code Assist or Antigravity client.

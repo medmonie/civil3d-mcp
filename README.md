@@ -1,17 +1,17 @@
 # Civil 3D MCP bridge
 
-**Version 0.29.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.30.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
-Lets Claude, ChatGPT and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
+Lets Claude, ChatGPT, Gemini and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
 layers and AutoCAD drafting, surfaces, alignments, profiles, corridors, gravity and pressure pipe networks,
 saving and plotting to PDF.
 
 ```
-Claude / ChatGPT / Codex ─stdio─> MCP server (c3d-mcp-server.exe, or python server\server.py)
-                      │  127.0.0.1 only, random port + per-session token
-                      v
-                  C3dMcpBridge.dll inside Civil 3D ──> Civil 3D .NET API
+Claude / ChatGPT / Codex / Gemini ─stdio─> MCP server (c3d-mcp-server.exe, or python server\server.py)
+                                       │  127.0.0.1 only, random port + per-session token
+                                       v
+                                   C3dMcpBridge.dll inside Civil 3D ──> Civil 3D .NET API
 ```
 
 The connection between the MCP server and Civil 3D stays on this computer. Tool results are returned to the
@@ -35,7 +35,7 @@ optional Secure MCP Tunnel, read-only.
 
 ### Option A - installer zip (any PC, recommended)
 
-Needs Civil 3D 2024, 2025 or 2027 and an MCP client: Claude Desktop, the ChatGPT desktop app, or Codex. The package includes the
+Needs Civil 3D 2024, 2025 or 2027 and an MCP client: Claude Desktop, the ChatGPT desktop app, Codex, or Gemini (Gemini CLI, Gemini Code Assist, or Google Antigravity). The package includes the
 MCP server; no Python or .NET SDK is needed. One zip serves all three releases: the bundle holds a plugin DLL per
 release and Civil 3D loads the one that matches it.
 
@@ -45,15 +45,17 @@ release and Civil 3D loads the one that matches it.
 2. Unzip `C3dMcp.zip` and double-click **`install.bat`** (no "Run as administrator"). It copies
    - the plugin to `%APPDATA%\Autodesk\ApplicationPlugins\C3dMcpBridge.bundle` (Civil 3D loads it by itself),
    - the server to `%LOCALAPPDATA%\C3dMcpBridge\c3d-mcp-server.exe`,
-   - and saves `claude_desktop_config_snippet.json` and `codex_mcp_config_snippet.toml` next to the server,
+   - and saves `claude_desktop_config_snippet.json`, `codex_mcp_config_snippet.toml`, and `gemini_mcp_config_snippet.json` next to the server,
    - then the server exe itself (`--configure-clients`, no PowerShell script, so company policies that block scripts
      do not stop it) adds or updates `civil3d` in every Claude Desktop settings file it finds:
      `%LOCALAPPDATA%\Claude-Data\claude_*\claude_desktop_config.json` (the file Claude Desktop 6.x reads),
      `%APPDATA%\Claude` (classic install) and `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` (older
-     Store app), and in Codex (`~/.codex/config.toml`). Other servers and settings are kept, an existing civil3d
+     Store app), in Codex (`~/.codex/config.toml`), and in Gemini (`~/.gemini/settings.json` for Gemini CLI / Gemini
+     Code Assist, and `~/.gemini/config/mcp_config.json` / `~/.gemini/antigravity/mcp_config.json` for Google
+     Antigravity when those folders exist). Other servers and settings are kept, an existing civil3d
      entry keeps its args and env (e.g. `--read-only`), each file is backed up (`*.bak-<id>`) and read back, and a file
      that is not valid JSON is left alone. It lists what it changed; the log is `install_result.txt` next to it.
-3. Start Claude Desktop / Codex again. Connect a client by hand (next section) only if the installer listed it as
+3. Start Claude Desktop / Codex / Gemini again. Connect a client by hand (next section) only if the installer listed it as
    FAILED or not installed, or for the ChatGPT desktop app.
 4. Start Civil 3D and open a drawing. If Civil 3D asks whether to load `C3dMcpBridge.dll`, verify the path and publisher
    details, then choose **Always Load**. Run **`MCPSTATUS`** in the Civil 3D command line.
@@ -96,6 +98,35 @@ C3D_MCP_SPLIT = "1"
 `C3D_MCP_SPLIT = "1"` gives Codex separate `civil3d_read`, `civil3d_edit` and `civil3d_import` tools, so you can
 allow reads without allowing edits (the CSI MCP servers do the same). The ChatGPT desktop app and Codex share this
 configuration.
+
+**Gemini CLI / Gemini Code Assist / Google Antigravity.** The installer writes this for you when `~/.gemini` exists;
+by hand, merge `gemini_mcp_config_snippet.json` into `~/.gemini/settings.json` (Gemini CLI and Gemini Code Assist, or
+`%GEMINI_CLI_HOME%\.gemini\settings.json`), or into Antigravity's `~/.gemini/config/mcp_config.json` (older Antigravity
+IDE versions: `~/.gemini/antigravity/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "civil3d": {
+      "command": "C:\\Users\\<you>\\AppData\\Local\\C3dMcpBridge\\c3d-mcp-server.exe",
+      "env": { "C3D_MCP_SPLIT": "1" }
+    }
+  }
+}
+```
+
+Or register it from the Gemini CLI (`-s user` writes the user file; without it the entry goes into `.gemini\settings.json`
+of the folder you are in):
+
+```powershell
+gemini mcp add -s user -e C3D_MCP_SPLIT=1 civil3d "$env:LOCALAPPDATA\C3dMcpBridge\c3d-mcp-server.exe"
+```
+
+As with Codex, `C3D_MCP_SPLIT = "1"` gives `civil3d_read`, `civil3d_edit` and `civil3d_import` as separate tools, so
+reads can be allowed without allowing edits. In Gemini CLI, `/mcp` shows whether the server is connected. Antigravity
+stops waiting for a tool call after 180 seconds unless the entry sets `"timeoutSeconds"` (for example 660): an import
+that takes longer keeps running in Civil 3D, and the same call with the same `request_id` returns its result.
+Not tested with a live Gemini or Antigravity client yet (the config merge is tested offline).
 
 **Tool description size.** The tool description is sent with every message, so by default it is an index: each
 action and edit operation by name with its required parameters, and `...` where it has optional ones (about 13 KB).
@@ -145,6 +176,13 @@ downloaded on the first build) and Python 3.10 or newer.
    command = 'C:\path\to\civil3d-mcp\server\.venv\Scripts\python.exe'
    args = ['C:\path\to\civil3d-mcp\server\server.py']
    ```
+   Gemini CLI / Gemini Code Assist (`~/.gemini/settings.json`) or Antigravity (`~/.gemini/config/mcp_config.json`):
+   ```json
+   "civil3d": { "command": "C:\\path\\to\\civil3d-mcp\\server\\.venv\\Scripts\\python.exe",
+                "args": ["C:\\path\\to\\civil3d-mcp\\server\\server.py"],
+                "env": { "C3D_MCP_SPLIT": "1" } }
+   ```
+   (Or run `server\.venv\Scripts\python.exe server\server.py --configure-clients` to register Claude Desktop, Codex, and Gemini automatically.)
 4. Restart the MCP client and continue with steps 4 and 5 of option A.
 
 `build_package.bat` produces, in `dist\`, the installer zip of option A (`C3dMcp.zip`) and a clean source zip
@@ -196,7 +234,7 @@ This setup starts the server with `--read-only`, which exposes `civil3d_read` an
 ### Uninstall
 
 Quit Claude Desktop, then run `uninstall.bat` from the zip: it removes the plugin, the server and the `civil3d` entry
-from Claude Desktop and Codex (files backed up first). Remove it from ChatGPT desktop by hand. For cloud setup, stop the
+from Claude Desktop, Codex, and Gemini (files backed up first). Remove it from ChatGPT desktop by hand. For cloud setup, stop the
 tunnel runtime and remove the custom MCP server from ChatGPT.
 
 ---
@@ -207,7 +245,7 @@ The MCP client and Civil 3D manage approvals independently.
 
 | Where | What you are asked | How often |
 |---|---|---|
-| Claude, ChatGPT or other MCP client | Allow the MCP tool call | Depends on client and workspace settings |
+| Claude, ChatGPT, Gemini or other MCP client | Allow the MCP tool call | Depends on client and workspace settings |
 | Civil 3D | Allow the MCP client to edit the target drawing | Once for each open drawing, at the first edit |
 
 - **Reading never asks anything** in Civil 3D.

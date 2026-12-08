@@ -20,6 +20,6 @@ if not exist "%TOOL%" set "TOOL=%~dp0c3d-mcp-server.exe"
 if exist "%TOOL%" "%TOOL%" --remove-clients
 rmdir /s /q "%APPDATA%\Autodesk\ApplicationPlugins\C3dMcpBridge.bundle"
 rmdir /s /q "%LOCALAPPDATA%\C3dMcpBridge"
-echo Claude Desktop and Codex entries removed (files backed up first). Remove civil3d from ChatGPT desktop MCP servers by hand if you added it.
+echo Claude Desktop, Codex, and Gemini entries removed (files backed up first). Remove civil3d from ChatGPT desktop MCP servers by hand if you added it.
 echo If you set up a ChatGPT tunnel, stop its runtime and remove the custom MCP server from ChatGPT.
 pause
