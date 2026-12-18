@@ -330,7 +330,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 94 read actions, 12 QA / help / import / compare / sheet actions, and 214 edit operations inside the
+One tool, `civil3d(action, params)`: 95 read actions, 12 QA / help / import / compare / sheet actions, and 215 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return

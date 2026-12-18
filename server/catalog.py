@@ -61,6 +61,13 @@ READ_GROUPS: dict[str, Group] = {
                            {"group_by?": "'type' (default) or 'layer'", "layer?": "only this layer", "layout?": "a paper-space layout instead of model space"}),
         "get_selection": ("Objects the user has selected in Civil 3D: handle, type, layer, Civil name, extents.", {"limit?": "default 200"}),
         "get_objects": ("Describe objects by handle: type, layer, Civil name, extents.", {"handles": "list of handle strings"}),
+        "view_snapshot": ("Look at the drawing: a PNG image of a model-space window, of objects (their extents plus a margin), of the "
+                          "model extents (default) or of a paper layout, plotted on white paper with AutoCAD's PNG plotter and returned as "
+                          "an image. Use it to check what an edit drew. Does not change the drawing; the plotted layout is made current "
+                          "for the plot and switched back.",
+                          {"window?": "[[x1, y1], [x2, y2]] model-space area", "handles?": "objects to frame",
+                           "margin?": "around the objects, fraction of their size (default 0.1)",
+                           "layout?": "a paper layout to show whole (default Model)", "width?": "pixels, 320-2400 (default 1280; the plotter's nearest size)"}),
         "show_objects": ("Show the person objects in Civil 3D: select them (grips) and zoom to them, or zoom to a window. "
                          "Changes only the screen (view and selection), never the drawing. Objects on a layout make that layout current.",
                          {"handles?": "objects to show", "window?": "[[x1, y1], [x2, y2]] area to zoom to",
@@ -661,6 +668,11 @@ EDIT_GROUPS: dict[str, Group] = {
                              "scale?": "PDF scale factor, default 1", "width?": "image width in drawing units", "rotation_deg?": "", **DRAW_ON}),
     },
     "File exchange (export and import)": {
+        "plot_image": ("Plot a model-space window, objects, the model extents or a layout to a PNG or JPG file with AutoCAD's "
+                       "PublishToWeb plotters, no dialog; runs after the batch is committed. view_snapshot returns the same image to the client instead.",
+                       {"path": "full path ending in .png or .jpg", "window?": "[[x1, y1], [x2, y2]] model-space area", "handles?": "objects to frame",
+                        "margin?": "default 0.1", "layout?": "a paper layout (default Model)", "width?": "pixels, 320-8000 (default 1600)",
+                        "overwrite?": "default false"}),
         "landxml_export": ("Write a LandXML 1.2 file (no dialog): TIN surfaces (points and faces), alignments (lines, curves, spirals) "
                            "with their profiles, gravity pipe networks (structures with inverts, pipes) and COGO points. Written after "
                            "the batch is committed. Units follow the drawing (meters or feet).",

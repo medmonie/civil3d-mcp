@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 import anyio
 from mcp.server.fastmcp import Context, FastMCP
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import StrictBool
 
 import catalog
@@ -85,6 +85,16 @@ def _text(value: Any) -> str:
     """Compact JSON. FastMCP would write a dict with a 2-space indent: 1.7 times the size for a layer list, 2.3 times
     for a coordinate list, all of it paid for in the client's context."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _image_reply(result: Any) -> Any:
+    """view_snapshot: the PNG as an MCP image the client can look at, with the rest of the reply as text beside it."""
+    image = result.get("image") if isinstance(result, dict) else None
+    if not isinstance(image, dict) or not isinstance(image.get("data"), str):
+        return result
+    meta = {k: v for k, v in result.items() if k != "image"}
+    return CallToolResult(content=[ImageContent(type="image", data=image["data"], mimeType=image.get("mimeType") or "image/png"),
+                                   TextContent(type="text", text=_text(meta))])
 
 
 def _reply(value: Any) -> Any:
@@ -244,6 +254,8 @@ def _dispatch(action: str, params: dict[str, Any] | None, allow_read: bool, allo
         return local[0](params)
     if name in catalog.READ_ACTIONS:
         _known_params(name, params, catalog.accepted_params(name))
+        if name == "view_snapshot":
+            return _image_reply(call(name, params, timeout=EDIT_TIMEOUT))
         return call(name, params)
     if name in catalog.EDIT_OPS:
         raise ValueError(f"'{name}' is an edit operation: call action='edit' with params={{\"operations\": [{{\"op\": \"{name}\", ...}}]}}.")

@@ -1320,6 +1320,15 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "inner_diameter": "number",
         "start": "[x, y] or [x, y, z]",
     },
+    "plot_image": {
+        "handles": "list of text",
+        "layout": "text",
+        "margin": "number",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+        "width": "whole number 320 to 8000 (default 1600)",
+        "window": "list of points [[x, y] or [x, y, z], ...]",
+    },
     "plot_pdf": {
         "folder": "text",
         "layout": "text",
@@ -2012,6 +2021,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "if_exists": "one of: error | replace (default error)",
         "name": "text",
         "twist_deg": "number",
+    },
+    "view_snapshot": {
+        "handles": "list of text",
+        "layout": "text",
+        "margin": "number",
+        "width": "whole number 320 to 2400 (default 1280)",
+        "window": "list of points [[x, y] or [x, y, z], ...]",
     },
     "viewport_create": {
         "at": "[x, y] or [x, y, z]",

@@ -232,7 +232,22 @@ def saved_formats():
           f"v031_mcp_test_{tag}.dwg" in names and "copy2013.dwg" in names and "transmittal.txt" in names, str(names))
 
 
+# ---------------------------------------------------------------- images
+def images():
+    out = read("view_snapshot", quiet=True, handles=PL, width=800)
+    data = (out.get("image") or {}).get("data") or ""
+    import base64
+    raw = base64.b64decode(data) if data else b""
+    check("view_snapshot returns a PNG", raw[:8] == b"\x89PNG\r\n\x1a\n", f"{len(raw)} bytes, {out.get('width')}x{out.get('height')} {out.get('_error', '')}")
+    if raw:
+        Path(p("snapshot.png")).write_bytes(raw)
+    edit("plot_image png and jpg", [{"op": "plot_image", "path": p("model.png"), "window": [[ox - 50, oy - 100], [ox + 450, oy + 300]]},
+                                    {"op": "plot_image", "path": p("model.jpg")}])
+    check("plot_image wrote PNG and JPG", Path(p("model.png")).exists() and Path(p("model.jpg")).exists())
+
+
 run(dwg_dxf)
+run(images)
 run(landxml)
 run(csv_tables)
 run(saved_formats)

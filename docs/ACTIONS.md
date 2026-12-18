@@ -4,7 +4,7 @@ Generated from `server/catalog.py` by `tools/gen_docs.py` - do not edit by hand.
 
 Everything goes through one MCP tool: `civil3d(action, params)`. A parameter ending in `?` is optional.
 
-## Read actions (94) - never change the drawing
+## Read actions (95) - never change the drawing
 
 ### Drawing (AutoCAD)
 
@@ -16,6 +16,7 @@ Everything goes through one MCP tool: `civil3d(action, params)`. A parameter end
 | `count_entities` | `group_by?` 'type' (default) or 'layer'<br>`layer?` only this layer<br>`layout?` a paper-space layout instead of model space | Count entities of model space (or a layout) by DXF type or by layer. |
 | `get_selection` | `limit?` default 200 | Objects the user has selected in Civil 3D: handle, type, layer, Civil name, extents. |
 | `get_objects` | `handles` list of handle strings | Describe objects by handle: type, layer, Civil name, extents. |
+| `view_snapshot` | `window?` [[x1, y1], [x2, y2]] model-space area<br>`handles?` objects to frame<br>`margin?` around the objects, fraction of their size (default 0.1)<br>`layout?` a paper layout to show whole (default Model)<br>`width?` pixels, 320-2400 (default 1280; the plotter's nearest size) | Look at the drawing: a PNG image of a model-space window, of objects (their extents plus a margin), of the model extents (default) or of a paper layout, plotted on white paper with AutoCAD's PNG plotter and returned as an image. Use it to check what an edit drew. Does not change the drawing; the plotted layout is made current for the plot and switched back. |
 | `show_objects` | `handles?` objects to show<br>`window?` [[x1, y1], [x2, y2]] area to zoom to<br>`select?` select the objects (default true with handles); false clears the selection<br>`zoom?` zoom to them (default true)<br>`margin?` space around them as a fraction of their size (default 0.1) | Show the person objects in Civil 3D: select them (grips) and zoom to them, or zoom to a window. Changes only the screen (view and selection), never the drawing. Objects on a layout make that layout current. |
 | `list_entities` | `type?` DXF type, e.g. LINE, LWPOLYLINE, CIRCLE, ARC, TEXT, MTEXT, POINT, INSERT, HATCH<br>`layer?` text<br>`window?` [xmin, ymin, xmax, ymax]<br>`limit?` default 100<br>`layout?` a paper-space layout instead of model space<br>`block?` entities inside this block definition (block coordinates); nested blocks show as INSERT, read them the same way<br>`path?` full path of a .dwg / .dwt / .dxf to read instead of the open drawing (with layout or block too) | AutoCAD entities in model space with their geometry: lines, polylines (vertices; area and centroid when closed), circles, arcs, text, mtext, points, block references (name, attributes), hatches, dimensions. Also inside a block definition (block) and in another drawing on disk (path), read without opening it, e.g. a manhole or basin detail. |
 | `list_blocks` | `limit?` default 500 | Block definitions: name, attributes flag, number of references. |
@@ -161,7 +162,7 @@ Everything goes through one MCP tool: `civil3d(action, params)`. A parameter end
 
 Run a batch of operations on a specific open drawing. First call get_drawing_info and verify the drawing name. Pass its target and new_edit_request_id as target and request_id. Use the target from the reads used to prepare this edit. A changed session or active drawing stops the edit. The drawing operations share one transaction. dry_run aborts that transaction after validation and is not recorded under its request_id, so the same ID can be used for the real edit. File outputs run after commit. Editing requires permission for the target drawing. If the response is interrupted, check get_edit_status with the original target and request_id; if retryable is true, resend with the same parameters and request ID. If state is 'error' and retryable is false or absent, inspect the drawing and receipt before attempting another edit.
 
-## Edit operations (214) - items of `operations`
+## Edit operations (215) - items of `operations`
 
 ### Layers and existing objects
 
@@ -261,6 +262,7 @@ Run a batch of operations on a specific open drawing. First call get_drawing_inf
 
 | Name | Parameters | What it does |
 |---|---|---|
+| `plot_image` | `path` full path ending in .png or .jpg<br>`window?` [[x1, y1], [x2, y2]] model-space area<br>`handles?` objects to frame<br>`margin?` default 0.1<br>`layout?` a paper layout (default Model)<br>`width?` pixels, 320-8000 (default 1600)<br>`overwrite?` default false | Plot a model-space window, objects, the model extents or a layout to a PNG or JPG file with AutoCAD's PublishToWeb plotters, no dialog; runs after the batch is committed. view_snapshot returns the same image to the client instead. |
 | `landxml_export` | `path` full path ending in .xml<br>`surfaces?` list of names, or "all"<br>`alignments?` list of names, or "all"<br>`profiles?` with the alignments' profiles (default true)<br>`pipe_networks?` list of names, or "all"<br>`network_type?` storm \| sanitary \| water \| other (default)<br>`points?` "all" or a point group name<br>`overwrite?` default false | Write a LandXML 1.2 file (no dialog): TIN surfaces (points and faces), alignments (lines, curves, spirals) with their profiles, gravity pipe networks (structures with inverts, pipes) and COGO points. Written after the batch is committed. Units follow the drawing (meters or feet). |
 | `landxml_import` | `path` full path of the .xml<br>`surfaces?` list of names, or "all"<br>`alignments?` list of names, or "all"<br>`profiles?` with each alignment's ProfAlign profiles (default true)<br>`points?` true: import the CgPoints<br>`layer?` name of an existing layer (default: the current layer)<br>`style?` alignment style<br>`label_set?` alignment label set | Read a LandXML file: TIN surfaces (as surface_create_from), alignments rebuilt as tangents through the PIs with free curves and spirals, their design profiles (PVIs and vertical curves) and COGO points. Compound curves, alignments that start or end on a curve and surface (EG) profiles are reported in warnings; pipe networks are not imported. |
 | `table_export` | `handle` the table<br>`path` full path ending in .csv or .txt<br>`delimiter?` , (default) ; \| or tab<br>`include_title?` default true<br>`overwrite?` default false | Write an AutoCAD table (draw_table, network_table, sheet_index_table) to CSV, UTF-8; runs after the batch is committed. |

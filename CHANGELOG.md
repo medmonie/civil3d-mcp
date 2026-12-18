@@ -31,6 +31,9 @@ run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the liv
   `shapefile_import` (features to a layer, attributes as object data) through the Map 3D import / export API inside
   Civil 3D. The Map API is reached by reflection, so the build needs no new DLL and a Civil 3D without Map 3D gets a
   clear error. Both run after the commit; an import is undone with UNDO, not by the batch.
+- **Images: `view_snapshot`** (read) returns a PNG of a model-space window, of objects, of the model extents or of a
+  layout as an MCP image, so the AI client can look at what it drew; **`plot_image`** (edit) writes the same as a PNG /
+  JPG file. Both plot with AutoCAD's PublishToWeb PNG / JPG plotters (no dialog, no screen grab, no System.Drawing).
 - **`etransmit`**: the drawing as it is open, its xrefs (nested ones too), images, PDF / DWF / DGN underlays, SHX
   fonts, plot style tables and plotter configurations in one .zip, every DWG re-pathed to the package's flat folder,
   optionally saved as an older release, with a transmittal.txt listing files and missing references. Built through
