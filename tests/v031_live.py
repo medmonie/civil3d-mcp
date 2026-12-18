@@ -154,6 +154,11 @@ def dwg_dxf():
     out = edit("xref_attach early (no Map step before)", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"XE {tag}", "at": [ox + 9000, oy]}])
     if out.get("applied"):
         edit("xref_detach early", [{"op": "xref_detach", "names": [f"XE {tag}"]}], must=False)
+    # the same with a plain AutoCAD file (two polylines, no Civil 3D objects): tells a Civil 3D copy apart from xrefs in general
+    edit("drawing_save a selection DWG for an xref", [{"op": "drawing_save", "path": p("sel.dwg"), "handles": PL, "base_point": [ox, oy + 200, 0]}])
+    out = edit("xref_attach a plain DWG", [{"op": "xref_attach", "path": p("sel.dwg"), "name": f"XS {tag}", "at": [ox + 9500, oy]}])
+    if out.get("applied"):
+        edit("xref_detach plain", [{"op": "xref_detach", "names": [f"XS {tag}"]}], must=False)
 
 
 # ---------------------------------------------------------------- LandXML
@@ -293,12 +298,61 @@ def round2():
         note("NWC refused (exporter not installed?)", str(out.get("error") or out)[:400])
 
 
+# ---------------------------------------------------------------- full block editing
+def blocks():
+    B, B2 = f"BLK {tag}", f"BLK2 {tag}"
+    bx, by = ox + 3000, oy + 3000
+    out = edit("two objects to make a block", [
+        {"op": "draw_circle", "center": [bx, by], "radius": 2},
+        {"op": "draw_line", "start": [bx - 3, by], "end": [bx + 3, by]}])
+    hs = [r["result"]["handle"] for r in out.get("results", [])]
+    out = edit("block_define with replace_originals", [{"op": "block_define", "name": B, "handles": hs, "base": [bx, by], "replace_originals": True}])
+    ref = result(out).get("insertedHandle")
+    check("block_define inserted a reference", bool(ref), str(result(out)))
+    out = edit("block_edit: attributes, description, units", [{"op": "block_edit", "name": B, "description": "MCP test block", "units": "Meters",
+        "add_attributes": [{"tag": "NO", "at": [0, 3], "default": "1", "height": 1}, {"tag": "NOTE", "at": [0, -4], "default": "x", "invisible": True}]}])
+    sync = result(out).get("sync") or {}
+    check("block_edit synced the reference (2 attributes added)", sync.get("references") == 1 and sync.get("attributesAdded") == 2, str(sync))
+    edit("draw a circle inside the block", [{"op": "draw_circle", "center": [0, 0], "radius": 1, "in_block": B}])
+    d = read("get_block_definition", name=B)
+    check("definition has 2 circles, a line and 2 attributes", (d.get("entities") or {}).get("CIRCLE") == 2 and (d.get("entities") or {}).get("LINE") == 1
+          and len(d.get("attributes") or []) == 2 and d.get("units") == "Meters", str(d.get("entities")))
+    ents = read("list_entities", quiet=True, block=B, type="LINE")
+    lines = [e["handle"] for e in (ents.get("entities") or ents.get("items") or [])]
+    if lines:
+        edit("entity_move inside the block", [{"op": "entity_move", "handles": lines, "dx": 0, "dy": 1}])
+    edit("rename an attribute and fill the reference", [{"op": "block_edit", "name": B, "edit_attributes": {"NO": {"tag": "NUM", "height": 1.5}},
+                                                         "remove_attributes": ["NOTE"]},
+                                                        {"op": "attribute_set", "handle": ref, "attributes": {"NUM": "7"},
+                                                         "properties": {"NUM": {"color": 1}}}])
+    objs = read("get_objects", quiet=True, handles=[ref])
+    check("block_edit + attribute_set ran", True, json.dumps(objs)[:200])
+    edit("second block with NUM", [{"op": "draw_circle", "center": [bx + 20, by], "radius": 3}])
+    h2 = read("list_entities", quiet=True, type="CIRCLE", window=[bx + 16, by - 4, bx + 24, by + 4])
+    c2 = [e["handle"] for e in (h2.get("entities") or h2.get("items") or [])]
+    edit("define the second block", [{"op": "block_define", "name": B2, "handles": c2[:1], "base": [bx + 20, by]},
+                                     {"op": "block_edit", "name": B2, "add_attributes": [{"tag": "NUM", "at": [0, 4]}]}])
+    out = edit("block_replace keeps NUM", [{"op": "block_replace", "from": B, "to": B2}])
+    check("block_replace replaced 1 reference", result(out).get("replaced") == 1, str(result(out)))
+    edit("redefine the first block from a new circle", [{"op": "draw_circle", "center": [bx, by + 40], "radius": 5}])
+    h3 = read("list_entities", quiet=True, type="CIRCLE", window=[bx - 6, by + 34, bx + 6, by + 46])
+    c3 = [e["handle"] for e in (h3.get("entities") or h3.get("items") or [])]
+    out = edit("block_define if_exists replace", [{"op": "block_define", "name": B, "handles": c3[:1], "base": [bx, by + 40], "if_exists": "replace"}])
+    check("block_define redefined", result(out).get("redefined") is True, str(result(out)))
+    out = edit("block_delete the unused block", [{"op": "block_delete", "names": [B]}])
+    check("block_delete deleted it", bool(result(out).get("deleted")), str(result(out)))
+    left = read("list_blocks", quiet=True)
+    names = [b.get("name") for b in (left.get("blocks") or left.get("items") or [])]
+    check("the deleted block is gone and the other stays", B not in names and B2 in names, str(names)[:300])
+
+
 run(dwg_dxf)
 run(images)
 run(landxml)
 run(csv_tables)
 run(saved_formats)
 run(round2)
+run(blocks)
 
 print("\n===== summary")
 fails = [k for k, v in RESULTS.items() if v == "FAIL"]

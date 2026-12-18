@@ -61,6 +61,7 @@ internal static class EditEngine
         LandXmlOps.Register(Ops);
         ImageOps.Register(Ops);
         ExportExtraOps.Register(Ops);
+        BlockEditOps.Register(Ops);
     }
 
     public static List<string> OperationNames => Ops.Keys.OrderBy(k => k).ToList();
@@ -162,6 +163,7 @@ internal static class EditEngine
                                 // xref_attach (live run 3, after a Map 3D import) failed here with eNotCurrentDatabase: an
                                 // operation can leave a side database (the xref's) as the working database. Put the drawing's
                                 // back and say so, so a repeat is visible in the receipt.
+                                BlockEditOps.RefreshEdited(ctx);
                                 var working = HostApplicationServices.WorkingDatabase;
                                 if (working != doc.Database)
                                 {

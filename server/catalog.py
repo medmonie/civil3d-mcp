@@ -84,6 +84,10 @@ READ_GROUPS: dict[str, Group] = {
                            "block?": "entities inside this block definition (block coordinates); nested blocks show as INSERT, read them the same way",
                            "path?": "full path of a .dwg / .dwt / .dxf to read instead of the open drawing (with layout or block too)"}),
         "list_blocks": ("Block definitions: name, attributes flag, number of references.", {"limit?": "default 500"}),
+        "get_block_definition": ("One block definition: base point, units, description, explodable, uniform scale, dynamic, "
+                                 "reference count, entity counts by type, nested blocks and every attribute definition (tag, prompt, "
+                                 "default, position, height, flags). list_entities with block=<name> lists its geometry.",
+                                 {"name": "block name"}),
         "list_layouts": ("Layouts (paper space tabs): name, tab order, plot device, paper size.", {}),
         "get_coordinate_system": ("The drawing's coordinate system: the zone code of Civil 3D's Drawing Settings with its "
                                   "description, category, projection, datum, unit and EPSG code; drawing and angular units; the "
@@ -446,7 +450,8 @@ EDIT_ACTION = (
 
 LAYER_PROPS = {"color?": ACI, "on?": "", "frozen?": "", "locked?": "", "plot?": ""}
 ON_LAYER = {"layer?": "default: current layer", "color?": ACI}
-DRAW_ON = {**ON_LAYER, "layout?": "paper-space layout to draw on (default: model space)"}
+DRAW_ON = {**ON_LAYER, "layout?": "paper-space layout to draw on (default: model space)",
+           "in_block?": "draw inside this block definition instead (block coordinates; every reference updates)"}
 IF_EXISTS = {"if_exists?": "error (default) | skip | replace"}
 NETWORK_PROPS = {"reference_surface?": "", "reference_alignment?": "", "description?": ""}
 PROFILE_STYLE = {"layer?": "", "style?": "", "label_set?": ""}
@@ -573,10 +578,32 @@ EDIT_GROUPS: dict[str, Group] = {
     "Blocks": {
         "draw_block": ("Insert a block that is already defined in the drawing (see list_blocks).",
                        {"name": "", "at": XYZ, "scale?": "default 1", "rotation_deg?": "", "attributes?": "{TAG: value, ...}", **DRAW_ON}),
-        "block_define": ("Define a block from existing plain AutoCAD entities.",
+        "block_define": ("Define a block from existing plain AutoCAD entities, or redefine an existing block with them "
+                         "(if_exists replace: every reference shows the new content, attributes synced).",
                          {"name": "", "handles": "list", "base": "[x,y] insertion base point",
-                          "replace_originals?": "erase them and insert the block in their place"}),
-        "attribute_set": ("Change attribute values of a block reference.", {"handle": "", "attributes": "{TAG: value, ...}"}),
+                          "replace_originals?": "erase them and insert the block in their place",
+                          "if_exists?": "error (default) | replace"}),
+        "attribute_set": ("Change attribute values of a block reference, and / or the look of its attributes (this reference only).",
+                          {"handle": "", "attributes?": "{TAG: value, ...}",
+                           "properties?": "{TAG: {at?: [x,y], height?, rotation_deg?, width_factor?, invisible?, layer?, color?}, ...}"}),
+        "block_edit": ("Edit an existing block definition: rename, base point, description, units, explodable, uniform scale, and "
+                       "its attribute definitions (add, edit, rename, remove); every reference is then synced like ATTSYNC "
+                       "(values kept, new attributes get their default). The block's geometry: list_entities block=<name> "
+                       "gives handles for the entity_* operations, and draw_* operations take in_block. Dynamic blocks' "
+                       "copies are updated too.",
+                       {"name": "block name", "rename?": "new name", "base?": "[x,y,z] new base point (block coordinates; references keep their insertion point)",
+                        "description?": "", "units?": "Millimeters | Meters | Undefined | ... (insert units)", "explodable?": "", "uniform_scale?": "",
+                        "add_attributes?": "[{tag, at: [x,y], prompt?, default?, height?, rotation_deg?, width_factor?, style?, layer?, color?, "
+                                           "justify?: left|center|right|middle|top_left|..., invisible?, constant?, preset?, verify?, lock_position?}]",
+                        "edit_attributes?": "{TAG: {same keys as add_attributes; tag renames it}}", "remove_attributes?": "list of tags",
+                        "sync?": "update the attributes of existing references (default true)"}),
+        "block_replace": ("Replace block references with another block, keeping insertion point, scale, rotation, layer and the "
+                          "values of attributes the two blocks share.",
+                          {"to": "block to use", "handles?": "references to replace", "from?": "or: every reference of this block",
+                           "keep_values?": "copy attribute values by tag (default true)"}),
+        "block_delete": ("Delete block definitions. A block with references is refused unless erase_references is true; one "
+                         "nested in another block is refused.",
+                         {"names": "block names", "erase_references?": "erase its references too (default false)"}),
         "block_import": ("Bring block definitions in from another drawing (.dwg/.dwt/.dxf), or the whole file as one block.",
                          {"path": "full path", "blocks?": "block names to copy; omit to bring the whole file in as one block",
                           "as_block?": "name for the whole-file block (default: the file name)", "replace?": "redefine blocks the drawing already has (default false); the drawing's own layers and styles are never changed"}),
@@ -1460,10 +1487,10 @@ for _name, _extra in {
     "network_interference": {"clearance"},      # the earlier name of 'within'
     "pressure_part_set": {"family", "inner_diameter", "parts_list", "size_index"},
     "pressure_pipe_run": {"family", "inner_diameter", "size_index"},
-    "sheet_index_table": {"color"},
-    "title_block_insert": {"as_block", "blocks", "color"},
-    "viewport_create": {"color", "thaw_layers"},
-    "xref_attach": {"color"},
+    "sheet_index_table": {"color", "in_block"},
+    "title_block_insert": {"as_block", "blocks", "color", "in_block"},
+    "viewport_create": {"color", "thaw_layers", "in_block"},   # in_block is refused there (a viewport needs a layout)
+    "xref_attach": {"color", "in_block"},
     "xref_clip": {"inverted"},          # read only to refuse it with the reason
     "xref_detach": {"insert"},
     "xref_reload": {"insert"},

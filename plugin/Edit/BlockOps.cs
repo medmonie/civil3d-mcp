@@ -59,6 +59,7 @@ internal static class BlockOps
         if (!bt.Has(name)) throw new ArgumentException($"Block '{name}' is not defined in this drawing. Use list_blocks, or block_import.");
         var def = (BlockTableRecord)c.Tr.GetObject(bt[name], OpenMode.ForRead);
         if (def.IsLayout) throw new ArgumentException($"'{name}' is a layout, not a block.");
+        if (StrParam(p, "in_block") is string host && SameName(host, name)) throw new ArgumentException($"a block cannot be inserted into itself ('{name}').");
         double scale = DblParam(p, "scale") ?? 1.0;
         if (Math.Abs(scale) < 1e-12) throw new ArgumentException("scale cannot be zero.");
         var br = new BlockReference(at, def.ObjectId)
@@ -76,13 +77,32 @@ internal static class BlockOps
         string name = NeedStr(p, "name");
         CheckSymbolName(name, "block");
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForWrite);
-        if (bt.Has(name)) throw new ArgumentException($"Block '{name}' already exists.");
+        string ifExists = Choice(p, "if_exists", "error", "error", "replace");
         var ents = c.OpenEntities(p, plainOnlyFor: "block_define");
         var basePoint = NeedPt(p, "base", "block_define");
 
-        var def = new BlockTableRecord { Name = name, Origin = basePoint };
-        var defId = bt.Add(def);
-        c.Tr.AddNewlyCreatedDBObject(def, true);
+        BlockTableRecord def;
+        ObjectId defId;
+        bool redefined = false;
+        if (bt.Has(name))
+        {
+            if (ifExists != "replace") throw new ArgumentException($"Block '{name}' already exists (pass if_exists: replace to redefine it with these objects).");
+            // Redefine in place: every reference shows the new content; attributes are synced to the new definitions.
+            def = BlockEditOps.Definition(c, name, "block_define");
+            if (ents.Any(e => e.OwnerId == def.ObjectId)) throw new ArgumentException("block_define: the new content cannot come from the block itself.");
+            if (ents.OfType<BlockReference>().Any(r => r.BlockTableRecord == def.ObjectId || r.DynamicBlockTableRecord == def.ObjectId))
+                throw new ArgumentException($"block_define: the objects include a reference of '{name}' itself.");
+            foreach (ObjectId id in def) c.Tr.GetObject(id, OpenMode.ForWrite).Erase();
+            def.Origin = basePoint;
+            defId = def.ObjectId;
+            redefined = true;
+        }
+        else
+        {
+            def = new BlockTableRecord { Name = name, Origin = basePoint };
+            defId = bt.Add(def);
+            c.Tr.AddNewlyCreatedDBObject(def, true);
+        }
         // DeepCloneObjects keeps owned sub-objects (attributes of nested block references, polyline vertices). It takes
         // objects of one owner per call, so entities from several spaces are cloned group by group.
         foreach (var group in ents.GroupBy(e => e.OwnerId))
@@ -98,7 +118,20 @@ internal static class BlockOps
             foreach (var e in ents) e.Erase();
             inserted = H(c.Append(new BlockReference(basePoint, defId), StrParam(p, "layer"), space));
         }
-        return new { block = name, entities = ents.Count, insertedHandle = inserted };
+        object? sync = null;
+        if (redefined)
+        {
+            c.EditedBlocks.Add(defId);
+            int refs = 0, added = 0, removed = 0;
+            foreach (var id in BlockEditOps.References(c.Tr, def))
+            {
+                if (c.Tr.GetObject(id, OpenMode.ForWrite) is not BlockReference br) continue;
+                var (a, r) = BlockEditOps.Sync(c, br, def, new Dictionary<string, string>());
+                refs++; added += a; removed += r;
+            }
+            sync = new { references = refs, attributesAdded = added, attributesRemoved = removed };
+        }
+        return new { block = name, redefined, entities = ents.Count, insertedHandle = inserted, sync };
     }
 
     private static object AttributeSet(EditContext c, JsonElement p)
@@ -106,18 +139,41 @@ internal static class BlockOps
         string handle = NeedStr(p, "handle");
         var br = c.OpenByHandle<BlockReference>(p, "a block reference");
         var values = AttributeValues(p);
-        if (values.Count == 0) throw new ArgumentException("attribute_set: give attributes {TAG: value}.");
+        var props = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        if (Has(p, "properties"))
+        {
+            var pr = p.GetProperty("properties");
+            if (pr.ValueKind != JsonValueKind.Object) throw new ArgumentException("attribute_set: properties is {TAG: {at, height, rotation_deg, invisible, layer, color, width_factor}}.");
+            foreach (var kv in pr.EnumerateObject()) props[kv.Name] = kv.Value;
+        }
+        if (values.Count == 0 && props.Count == 0) throw new ArgumentException("attribute_set: give attributes {TAG: value} and / or properties {TAG: {...}}.");
         var changed = new List<string>();
+        var styled = new List<string>();
         foreach (ObjectId id in br.AttributeCollection)
         {
             var ar = (AttributeReference)c.Tr.GetObject(id, OpenMode.ForWrite);
-            if (!values.TryGetValue(ar.Tag, out var v)) continue;
-            ar.TextString = v;
-            changed.Add(ar.Tag);
+            if (values.TryGetValue(ar.Tag, out var v)) { ar.TextString = v; changed.Add(ar.Tag); }
+            if (props.TryGetValue(ar.Tag, out var s))
+            {
+                // the look of this one reference's attribute; block_edit (or ATTSYNC) puts the definition's look back
+                if (s.ValueKind != JsonValueKind.Object) throw new ArgumentException($"attribute_set: properties of {ar.Tag} must be an object.");
+                if (OptPt(s, "at", "attribute_set") is Point3d at)
+                {
+                    if (ar.Justify == AttachmentPoint.BaseLeft) ar.Position = at; else ar.AlignmentPoint = at;
+                }
+                if (DblParam(s, "height") is double h) { if (!(h > 0)) throw new ArgumentException("attribute_set: height must be greater than 0."); ar.Height = h; }
+                if (DblParam(s, "rotation_deg") is double r) ar.Rotation = Rad(r);
+                if (DblParam(s, "width_factor") is double wf && wf > 0) ar.WidthFactor = wf;
+                if (BoolParam(s, "invisible") is bool inv) ar.Invisible = inv;
+                if (StrParam(s, "layer") is string layer) ar.LayerId = LayerId(c.Db, c.Tr, layer);
+                if (Has(s, "color")) ar.Color = EditContext.Aci(s);
+                try { ar.AdjustAlignment(c.Db); } catch { }
+                styled.Add(ar.Tag);
+            }
         }
-        var missing = values.Keys.Except(changed, StringComparer.OrdinalIgnoreCase).ToList();
+        var missing = values.Keys.Concat(props.Keys).Except(changed.Concat(styled), StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (missing.Count > 0) throw new ArgumentException($"attribute_set: block reference {handle} has no attribute(s): {string.Join(", ", missing)}.");
-        return new { handle, changed };
+        return new { handle, changed, restyled = styled };
     }
 
     // ---------------------------------------------------------------- blocks from other drawings

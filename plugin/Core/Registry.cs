@@ -26,6 +26,7 @@ internal static class Registry
         Read("file_info", ExportExtraOps.FileInfoRead);
         Read("list_entities", DrawingRead.ListEntities);
         Read("list_blocks", DrawingRead.ListBlocks);
+        Read("get_block_definition", BlockEditOps.GetBlockDefinition);
         Read("list_layouts", DrawingRead.ListLayouts);
         Read("list_viewports", SheetRead.ListViewports);
         Read("list_views", SheetRead.ListViews);

@@ -162,9 +162,25 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "block_define": {
         "base": "[x, y] or [x, y, z]",
         "handles": "list of text",
+        "if_exists": "one of: error | replace (default error)",
         "layer": "text",
         "name": "text",
         "replace_originals": "true or false",
+    },
+    "block_delete": {
+        "erase_references": "true or false",
+        "names": "list of text",
+    },
+    "block_edit": {
+        "base": "[x, y] or [x, y, z]",
+        "description": "text",
+        "explodable": "true or false",
+        "name": "text",
+        "remove_attributes": "list of text",
+        "rename": "text",
+        "sync": "true or false",
+        "uniform_scale": "true or false",
+        "units": "text",
     },
     "block_import": {
         "as_block": "text",
@@ -172,6 +188,12 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "blocks": "list of text",
         "path": "full path of a file",
         "replace": "true or false",
+    },
+    "block_replace": {
+        "from": "text",
+        "handles": "list of text",
+        "keep_values": "true or false",
+        "to": "text",
     },
     "catchment_create": {
         "boundary": "list of points [[x, y] or [x, y, z], ...]",
@@ -408,6 +430,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "center": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "end_deg": "number",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "radius": "number above 0",
@@ -419,6 +442,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_block": {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "name": "text",
@@ -431,6 +455,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_circle": {
         "center": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "radius": "number above 0",
@@ -449,6 +474,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "far_chord_point": "[x, y] or [x, y, z]",
         "from": "[x, y] or [x, y, z]",
         "handle": "text",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "leader_end": "[x, y] or [x, y, z]",
@@ -468,6 +494,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "center": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "end_deg": "number",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "major_axis": "[x, y] or [x, y, z]",
@@ -484,6 +511,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "field": "text",
         "format": "text",
         "height": "number above 0",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "prefix": "text",
@@ -495,6 +523,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "draw_hatch": {
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "keep_boundary": "true or false",
         "layer": "text",
         "layout": "text",
@@ -509,6 +538,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "arrow_at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "height": "number above 0",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "run": "text",
@@ -521,6 +551,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_line": {
         "color": "whole number -1 to 256 (default -1)",
         "end": "[x, y] or [x, y, z]",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "run": "text",
@@ -531,6 +562,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_mline": {
         "closed": "true or false",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "justification": "one of: top | zero | bottom (default zero)",
         "layer": "text",
         "layout": "text",
@@ -545,6 +577,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "height": "number above 0",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "rotation_deg": "number",
@@ -563,6 +596,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_point": {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "run": "text",
@@ -572,6 +606,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_polyline": {
         "closed": "true or false",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "points": "list of points [[x, y] or [x, y, z], ...]",
@@ -581,6 +616,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "draw_solid": {
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "points": "list of points [[x, y] or [x, y, z], ...]",
@@ -592,6 +628,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "closed": "true or false",
         "color": "whole number -1 to 256 (default -1)",
         "degree": "whole number 1 to 3 (default 3)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "points": "list of points [[x, y] or [x, y, z], ...]",
@@ -605,6 +642,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "column_width": "number above 0",
         "csv": "full path of a file",
         "delimiter": "text",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "row_height": "number above 0",
@@ -619,6 +657,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "height": "number above 0",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "rotation_deg": "number",
@@ -630,6 +669,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "draw_wipeout": {
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "points": "list of points [[x, y] or [x, y, z], ...]",
@@ -640,6 +680,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "draw_xline": {
         "angle_deg": "number",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "ray": "true or false",
@@ -773,6 +814,9 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "get_alignment_geometry": {
         "alignment": "name of an existing alignment",
+    },
+    "get_block_definition": {
+        "name": "text",
     },
     "get_block_properties": {
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
@@ -1180,6 +1224,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "column_width": "number above 0",
+        "in_block": "text",
         "kind": "one of: pipes | structures | pressure_pipes (default pipes)",
         "layer": "text",
         "layout": "text",
@@ -1701,6 +1746,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "color": "whole number -1 to 256 (default -1)",
         "column_width": "number above 0",
         "extra_tags": "list of text",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "layouts": "list of text",
@@ -2004,6 +2050,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "block": "text",
         "blocks": "list of text",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "path": "full path of a file",
@@ -2031,6 +2078,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "underlay_attach": {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "page": "text",
@@ -2060,6 +2108,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "custom_scale": "number",
         "freeze_layers": "list of text",
         "height": "number above 0",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "lock": "true or false",
@@ -2089,6 +2138,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "xref_attach": {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
+        "in_block": "text",
         "layer": "text",
         "layout": "text",
         "name": "text",

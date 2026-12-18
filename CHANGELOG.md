@@ -51,6 +51,16 @@ run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the liv
   line after the commit, with a validated, quoted path (full path, file policy, no quotes, semicolons or control
   characters; an existing file needs `overwrite` and is deleted first so the command asks nothing). They finish after
   the reply, so the new read **`file_info`** (exists, bytes, modified) checks the result.
+- **Full block editing.** `block_edit` changes an existing definition: rename, base point, description, insert
+  units, explodable, uniform scale, and its attribute definitions (add, edit, rename, remove, with position, height,
+  style, layer, justification and the invisible / constant / preset / verify / lock-position flags); every reference
+  is then synced like ATTSYNC (values kept, renamed tags followed, new attributes at their default). The draw_*
+  operations take `in_block` to draw inside a definition, and the entity_* operations edit a definition's entities by
+  the handles `list_entities block=...` gives. Every definition touched in a batch has its references, and a dynamic
+  block's anonymous copies, refreshed before the commit. `block_define` with `if_exists: replace` redefines a block
+  from drawing objects; `block_replace` swaps references to another block keeping position, scale, rotation and
+  shared attribute values; `block_delete` deletes definitions (with their references on request); `attribute_set`
+  takes `properties` for one reference's attribute look; the read `get_block_definition` reports a definition whole.
 
 ## 0.30.0
 

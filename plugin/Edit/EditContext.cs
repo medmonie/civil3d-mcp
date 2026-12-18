@@ -107,9 +107,21 @@ internal sealed class EditContext
         throw new ArgumentException($"Multileader style '{name}' not found. Use list_cad_styles.");
     }
 
-    /// <summary>The block a new entity goes into: model space, or the paper space of the 'layout' parameter.</summary>
+    /// <summary>Block definitions changed in this batch (drawn into, their entities edited, block_edit): their references
+    /// are refreshed before the commit (BlockEditOps.RefreshEdited).</summary>
+    public HashSet<ObjectId> EditedBlocks { get; } = new();
+
+    /// <summary>The block a new entity goes into: model space, the paper space of the 'layout' parameter, or the
+    /// definition named by 'in_block' (block coordinates; its references are refreshed before the commit).</summary>
     public BlockTableRecord Space(JsonElement p)
     {
+        if (StrParam(p, "in_block") is string block)
+        {
+            if (Has(p, "layout")) throw new ArgumentException("give layout or in_block, not both.");
+            var def = BlockEditOps.Definition(this, block, "in_block");
+            EditedBlocks.Add(def.ObjectId);
+            return def;
+        }
         string? layout = StrParam(p, "layout");
         if (layout == null || SameName(layout, "Model")) return ModelSpace(Db, Tr, OpenMode.ForWrite);
         return (BlockTableRecord)Tr.GetObject(FindLayout(Db, Tr, layout).BlockTableRecordId, OpenMode.ForWrite);
@@ -138,6 +150,12 @@ internal sealed class EditContext
             }
             if (plainOnlyFor != null && e is CivilDb.Entity)
                 throw new ArgumentException($"{plainOnlyFor} works on plain AutoCAD entities only; {h} is a Civil 3D object ({DxfOrName(id)}).");
+            // an entity inside a block definition (handles from list_entities block=...): refresh that block's references
+            try
+            {
+                if (Tr.GetObject(e.OwnerId, OpenMode.ForRead) is BlockTableRecord owner && !owner.IsLayout) EditedBlocks.Add(owner.ObjectId);
+            }
+            catch { /* owner not a block table record */ }
             list.Add(e);
         }
         return list;
