@@ -49,7 +49,7 @@ internal static class PublishOps
         string dwg = c.Doc.Name;
         bool modified = Convert.ToInt32(CoreApp.GetSystemVariable("DBMOD")) != 0;
         if (modified)
-            c.Warn($"{op}: the drawing has unsaved changes; Publish uses the drawing as open in Civil 3D, but save it (drawing_save) if a sheet looks out of date.");
+            c.Warn($"{op}: the drawing has unsaved changes and Publish reads it from disk: put drawing_save before this operation, or a new or changed layout is missing or out of date.");
 
         c.AfterCommit.Add(() => Publish(op, dwg, layouts.Select(l => l.LayoutName).ToList(), target, sheetType, plotter));
         return new
@@ -96,7 +96,9 @@ internal static class PublishOps
             var config = PlotConfigManager.SetCurrentConfig(plotter);
             CoreApp.Publisher.PublishExecute(dsd, config);
             Audit.Write(op, new { target, layouts });
-            if (!File.Exists(target)) throw new InvalidOperationException($"Publish finished but {target} was not written; see {Path.Combine(work, "publish.log")}.");
+            if (!File.Exists(target))
+                throw new InvalidOperationException($"Publish finished but {target} was not written. Publish reads the drawing from disk: save it first " +
+                    "(drawing_save in the same batch, before this operation), especially after creating or changing layouts.");
         }
         finally
         {

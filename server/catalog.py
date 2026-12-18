@@ -635,8 +635,8 @@ EDIT_GROUPS: dict[str, Group] = {
                         "have been saved once.",
                         {"path": "full path ending in .pdf", "layouts?": "list of layout names, or \"all\" (default)", "overwrite?": "default false"}),
         "publish_dwf": ("Publish layouts into ONE multi-sheet DWF (.dwf, 'DWF6 ePlot.pc3') or DWFx (.dwfx, XPS compatible), with AutoCAD's "
-                        "Publish, no dialog; each sheet uses its layout's own page setup. Runs after the batch is committed; the drawing "
-                        "must have been saved once.",
+                        "Publish, no dialog; each sheet uses its layout's own page setup. Runs after the batch is committed. Publish reads "
+                        "the drawing from disk: put drawing_save before it in the same batch when layouts are new or changed.",
                         {"path": "full path ending in .dwf or .dwfx", "layouts?": "list of layout names, or \"all\" (default)", "overwrite?": "default false"}),
         "layer_viewport_set": ("Override layer properties in one layout viewport only (the VP columns of the Layer Manager): "
                                "colour, linetype, lineweight, transparency, plot style; or remove the overrides.",

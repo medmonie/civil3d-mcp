@@ -243,8 +243,15 @@ internal static class EditEngine
             using var docLock = doc.LockDocument();
             foreach (var work in ctx.AfterCommit)
             {
+                // Publish, the Map 3D engine and side databases can leave another database as the working database
+                // (found live in 0.31: the next edit's commit failed with eNotCurrentDatabase); put the drawing's back.
                 try { target.RequireActive(); work(); }
                 catch (Exception ex) { succeeded = false; ctx.Warnings.Add($"after commit (save / plot) FAILED: {ex.GetType().Name}: {ex.Message}"); }
+                finally
+                {
+                    try { if (HostApplicationServices.WorkingDatabase != doc.Database) HostApplicationServices.WorkingDatabase = doc.Database; }
+                    catch { /* nothing better to do */ }
+                }
             }
         }
         catch (Exception ex)

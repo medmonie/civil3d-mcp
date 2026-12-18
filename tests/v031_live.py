@@ -209,7 +209,8 @@ def saved_formats():
     TARGET = read("get_drawing_info", quiet=True).get("target")
     edit("a layout to publish", [
         {"op": "layout_create", "name": f"Sheet {tag}"}])
-    out = edit("publish_dwf", [{"op": "publish_dwf", "path": p("set.dwf")}, {"op": "publish_dwf", "path": p("set.dwfx")}])
+    # Publish reads the drawing from disk: save in the same batch first (the new layout was not on disk yet)
+    out = edit("publish_dwf", [{"op": "drawing_save"}, {"op": "publish_dwf", "path": p("set.dwf")}, {"op": "publish_dwf", "path": p("set.dwfx")}])
     check("DWF and DWFx written", Path(p("set.dwf")).exists() and Path(p("set.dwfx")).exists())
     sheet = f"v031_mcp_test_{tag}-Sheet {tag}"
     out = edit("underlay_attach a DWF sheet", [{"op": "underlay_attach", "path": p("set.dwf"), "page": sheet, "at": [ox, oy + 600]}], must=False)

@@ -51,7 +51,7 @@ internal static class MapExchangeOps
             if (layers != null) MapApi.Set(exporter, "LayerFilter", layers);
             if (ids.Count > 0) MapApi.Call(exporter, "SetSelectionSet", ids);
             MapApi.Call(exporter, "SetStorageOptions", "FileOneEntityType",
-                        geometry switch { "point" => "Point", "line" => "Polyline", _ => "Polygon" }, "");
+                        geometry switch { "point" => "Point", "line" => "Line", _ => "Polygon" }, "");
             if (geometry == "polygon") MapApi.TrySet(exporter, "ClosedPolylinesAsPolygons", true);
             var result = MapApi.Call(exporter, "Export", true);
             Audit.Write(op, new { path, geometry, layers, objects = ids.Count, result = MapApi.Describe(result) });

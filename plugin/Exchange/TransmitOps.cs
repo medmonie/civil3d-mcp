@@ -121,12 +121,18 @@ internal static class TransmitOps
             }
             catch (ArgumentException) { /* an invalid stored path: support paths only */ }
             foreach (var t in tries) if (File.Exists(t)) return Path.GetFullPath(t);
-            try
-            {
-                string found = HostApplicationServices.Current.FindFile(Path.GetFileName(s), db, hint);
-                if (!string.IsNullOrEmpty(found) && File.Exists(found)) return Path.GetFullPath(found);
-            }
-            catch (Autodesk.AutoCAD.Runtime.Exception) { /* not found */ }
+            // the support paths: with the given hint, then as a plain support file (shape files such as ltypeshp.shx sit in
+            // Support, not Fonts), against this database and then the drawing's own (a side copy may not resolve)
+            foreach (var h in hint == FindFileHint.Default ? new[] { hint } : new[] { hint, FindFileHint.Default })
+                foreach (var where in new[] { db, HostApplicationServices.WorkingDatabase })
+                {
+                    try
+                    {
+                        string found = HostApplicationServices.Current.FindFile(Path.GetFileName(s), where, h);
+                        if (!string.IsNullOrEmpty(found) && File.Exists(found)) return Path.GetFullPath(found);
+                    }
+                    catch (Autodesk.AutoCAD.Runtime.Exception) { /* not found */ }
+                }
             return null;
         }
 
@@ -186,7 +192,7 @@ internal static class TransmitOps
                         if (string.IsNullOrWhiteSpace(font)) continue;
                         string f = Path.HasExtension(font) ? font : font + ".shx";
                         if (!SameName(Path.GetExtension(f), ".shx")) continue;
-                        var src = Resolve(f, hostFolder, d, FindFileHint.FontFile);
+                        var src = Resolve(f, hostFolder, d, r.IsShapeFile ? FindFileHint.CompiledShapeFile : FindFileHint.FontFile);
                         if (src == null) Miss($"font {f}"); else Reserve(src, "font");
                     }
                 }
