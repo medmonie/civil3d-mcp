@@ -25,6 +25,15 @@ internal static class MainThread
         _ui = SynchronizationContext.Current;
     }
 
+    /// <summary>
+    /// Called on the main thread from Application.Idle. When the plug-in loads at Civil 3D start-up the UI
+    /// synchronization context may not exist yet; the first idle tick after the window is up captures it.
+    /// </summary>
+    public static void EnsureUiContext()
+    {
+        if (_ui == null && SynchronizationContext.Current is { } ctx) _ui = ctx;
+    }
+
     public static async Task<T> RunAsync<T>(Func<T> work, TimeSpan timeout)
     {
         var docs = _docs ?? throw new InvalidOperationException("Bridge is not initialised.");

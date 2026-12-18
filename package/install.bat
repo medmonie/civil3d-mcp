@@ -92,5 +92,5 @@ echo     Google Antigravity: merge "%C3D_GEMINI_SNIP%" into ~/.gemini/config/mcp
 echo   ChatGPT desktop: Settings ^> MCP servers ^> Add server, name civil3d, STDIO,
 echo                   command = the server path above. Save and restart as prompted.
 echo.
-echo Then open a drawing in Civil 3D 2024, 2025 or 2027 and run MCPSTATUS in the command line.
+echo Then open a drawing in Civil 3D 2024, 2025 or 2027. The bridge starts by itself (MCPSTATUS shows its status).
 pause

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The bridge stays reachable without MCPSTATUS.** It already started with Civil 3D, but if `bridge.json` was missing
+  or pointed to an earlier Civil 3D that crashed, hung on exit or stopped answering, MCP clients got "Civil 3D is not
+  reachable" until MCPSTATUS was typed. A watchdog now checks every 3 s and re-registers this instance when nobody
+  healthy holds the target (a live owner whose port has not accepted a connection for two checks counts as unhealthy).
+  It never takes over from another Civil 3D that still answers, so a second instance still needs MCPSTATUS, as before.
+  The start-up status line is now printed on the first drawing's command line (at start-up no drawing was open, so it
+  went nowhere), and the UI context is captured on the first idle tick if Initialize ran before it existed.
+
 ## 0.30.0
 
 Three patches from Noor Anter (T&I), reviewed and merged with changes.
