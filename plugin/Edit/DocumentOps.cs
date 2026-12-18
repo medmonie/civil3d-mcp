@@ -58,17 +58,11 @@ internal static class DocumentOps
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
         if (bt.Has(name)) throw new ArgumentException($"A block or xref named '{name}' already exists.");
         bool overlay = BoolParam(p, "overlay") ?? false;
-        // A full copy of the open drawing (drawing_save copy, SAVEAS) carries the same fingerprint GUID: Civil 3D lets the
-        // attach run and then refuses the commit with eNotCurrentDatabase (live runs 1-5 of 0.31; a plain DWG attaches).
-        try
-        {
-            using var side = new Database(false, true);
-            side.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, "");
-            if (!string.IsNullOrEmpty(side.FingerprintGuid) && SameName(side.FingerprintGuid, c.Db.FingerprintGuid))
-                throw new ArgumentException($"xref_attach: {Path.GetFileName(path)} is a copy of the open drawing (same fingerprint), which Civil 3D cannot attach. "
-                                            + "Write the objects you need with drawing_save handles (a new drawing), or export it with autocad_export, and attach that.");
-        }
-        catch (Autodesk.AutoCAD.Runtime.Exception) { /* unreadable here: let the attach report it */ }
+        // A drawing with Civil 3D objects: Database.AttachXref runs, but Civil 3D then refuses the batch's commit with
+        // eNotCurrentDatabase (live runs 1-6 of 0.31 on 2027; a plain AutoCAD DWG attaches through the API). Such a file
+        // is attached with Civil 3D's own -XREF command after the commit instead, which loads it the way the user would.
+        if (HasCivilObjects(path))
+            return XrefAttachByCommand(c, p, path, name, overlay);
         // Attaching reads the xref into a side database; Civil 3D can leave that as the working database, and the batch's
         // commit then fails with eNotCurrentDatabase (live run 3 of 0.31). The drawing is made working before and after.
         if (HostApplicationServices.WorkingDatabase != c.Db) HostApplicationServices.WorkingDatabase = c.Db;
@@ -80,6 +74,57 @@ internal static class DocumentOps
         if (DblParam(p, "rotation_deg") is double rot) br.Rotation = Rad(rot);
         if (PositiveParam(p, "scale") is double sc) br.ScaleFactors = new Scale3d(sc);
         return new { xref = name, path, type = overlay ? "overlay" : "attach", handle = H(c.Append(br, p)) };
+    }
+
+    /// <summary>Whether a drawing's model space holds Civil 3D objects (DXF names starting AECC), read without opening it.</summary>
+    private static bool HasCivilObjects(string path)
+    {
+        try
+        {
+            using var side = new Database(false, true);
+            side.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, "");
+            using var tr = side.TransactionManager.StartTransaction();
+            int n = 0;
+            foreach (ObjectId id in ModelSpace(side, tr))
+            {
+                if (id.ObjectClass.DxfName.StartsWith("AECC", StringComparison.OrdinalIgnoreCase)) return true;
+                if (++n > 200000) break;
+            }
+            return false;
+        }
+        catch (Autodesk.AutoCAD.Runtime.Exception) { return false; }   // unreadable here: the API attach reports it
+    }
+
+    /// <summary>xref_attach of a Civil 3D drawing: -XREF on the command line after the commit (current space and layer).</summary>
+    private static object XrefAttachByCommand(EditContext c, JsonElement p, string path, string name, bool overlay)
+    {
+        const string op = "xref_attach";
+        if (path.Any(ch => ch == '"' || ch == ';' || char.IsControl(ch)))
+            throw new ArgumentException($"{op}: the path cannot contain quotes, semicolons or control characters (a Civil 3D drawing is attached on the command line).");
+        string stem = Path.GetFileNameWithoutExtension(path);
+        var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
+        if (bt.Has(stem)) throw new ArgumentException($"{op}: a block or xref named '{stem}' already exists (a Civil 3D drawing is attached under its file name).");
+        if (!SameName(name, stem)) c.Warn($"{op}: a drawing with Civil 3D objects is attached with -XREF, which names it after the file: '{stem}', not '{name}'.");
+        if (Has(p, "layer") || Has(p, "layout"))
+            c.Warn($"{op}: -XREF places it in the current space on the current layer; layer / layout are not applied (move it after with entity_set).");
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var at = OptPt(p, "at", op) ?? Point3d.Origin;
+        double scale = PositiveParam(p, "scale") ?? 1.0, rot = DblParam(p, "rotation_deg") ?? 0.0;
+        string file = path.Contains(' ') ? "\"" + path + "\"" : path;
+        string script = "_.-XREF\n" + (overlay ? "_O\n" : "_A\n") + file + "\n"
+                      + $"{at.X.ToString("R", inv)},{at.Y.ToString("R", inv)},{at.Z.ToString("R", inv)}\n"
+                      + $"{scale.ToString("R", inv)}\n{scale.ToString("R", inv)}\n{rot.ToString("R", inv)}\n";
+        var doc = c.Doc;
+        c.AfterCommit.Add(() =>
+        {
+            Audit.Write(op, new { path, name = stem, overlay, by = "-XREF" });
+            doc.SendStringToExecute(script, true, false, true);
+        });
+        return new
+        {
+            xref = stem, path, type = overlay ? "overlay" : "attach", queued = true, by = "-XREF command",
+            note = "The file has Civil 3D objects, so it is attached with Civil 3D's -XREF command after this batch commits (it finishes after the reply; check with list_xrefs).",
+        };
     }
 
     // ---------------------------------------------------------------- save / export

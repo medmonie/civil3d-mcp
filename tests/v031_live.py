@@ -151,8 +151,19 @@ def dwg_dxf():
         {"op": "drawing_import", "path": p("sel2010.dxf"), "dx": 1000, "layer": f"SHP {tag}"}])
     check("drawing_import brought 2 objects", result(out).get("objects") == 2, str(result(out))[:300])
     # xref_attach before any Map 3D / Publish step, to tell an xref problem from a working-database leak (live run 3)
-    out = edit("xref_attach refuses a copy of the open drawing", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"XE {tag}", "at": [ox + 9000, oy]}], must=False)
-    check("xref_attach refuses a copy of the open drawing", out.get("applied") is not True and "copy of the open drawing" in json.dumps(out), str(out.get("error"))[:300])
+    # a drawing with Civil 3D objects is attached with -XREF after the commit (the API attach fails at commit on 2027)
+    out = edit("xref_attach a Civil 3D drawing (-XREF)", [{"op": "xref_attach", "path": p("copy2013.dwg"), "at": [ox + 9000, oy]}])
+    check("Civil 3D drawing queued for -XREF", result(out).get("by") == "-XREF command", str(result(out))[:300])
+    found = None
+    for _ in range(60):
+        xr = read("list_xrefs", quiet=True)
+        found = next((x for x in xr.get("xrefs", []) if x.get("name", "").lower() == "copy2013"), None)
+        if found:
+            break
+        time.sleep(1)
+    check("the Civil 3D xref is in the drawing", bool(found) and (found or {}).get("references", 0) >= 1, str(found))
+    if found:
+        edit("xref_detach the Civil 3D xref", [{"op": "xref_detach", "names": ["copy2013"]}], must=False)
     # the same with a plain AutoCAD file (two polylines, no Civil 3D objects): tells a Civil 3D copy apart from xrefs in general
     edit("drawing_save a selection DWG for an xref", [{"op": "drawing_save", "path": p("sel.dwg"), "handles": PL, "base_point": [ox, oy + 200, 0]}])
     out = edit("xref_attach a plain DWG", [{"op": "xref_attach", "path": p("sel.dwg"), "name": f"XS {tag}", "at": [ox + 9500, oy]}])

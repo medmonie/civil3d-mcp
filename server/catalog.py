@@ -681,7 +681,8 @@ EDIT_GROUPS: dict[str, Group] = {
                                 "linetype?": "", "lineweight?": "mm", "transparency?": "percent", "plot_style?": "STB drawings", "reset?": "true: remove overrides first"}),
     },
     "External references and underlays": {
-        "xref_attach": ("Attach (or overlay) a drawing as an external reference.",
+        "xref_attach": ("Attach (or overlay) a drawing as an external reference. A drawing with Civil 3D objects is attached with "
+                        "Civil 3D's -XREF command after the commit (named after the file, current space and layer; check with list_xrefs).",
                         {"path": "full path to a .dwg", "name?": "", "at?": "[x,y,z] default origin", "rotation_deg?": "", "scale?": "",
                          "overlay?": "default false (attach); overlay: not carried into drawings that reference this one",
                          "layer?": "", "layout?": ""}),

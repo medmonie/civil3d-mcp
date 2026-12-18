@@ -256,7 +256,7 @@ Run a batch of operations on a specific open drawing. First call get_drawing_inf
 
 | Name | Parameters | What it does |
 |---|---|---|
-| `xref_attach` | `path` full path to a .dwg<br>`name?` text<br>`at?` [x,y,z] default origin<br>`rotation_deg?` number<br>`scale?` number above 0<br>`overlay?` default false (attach); overlay: not carried into drawings that reference this one<br>`layer?` text<br>`layout?` text | Attach (or overlay) a drawing as an external reference. |
+| `xref_attach` | `path` full path to a .dwg<br>`name?` text<br>`at?` [x,y,z] default origin<br>`rotation_deg?` number<br>`scale?` number above 0<br>`overlay?` default false (attach); overlay: not carried into drawings that reference this one<br>`layer?` text<br>`layout?` text | Attach (or overlay) a drawing as an external reference. A drawing with Civil 3D objects is attached with Civil 3D's -XREF command after the commit (named after the file, current space and layer; check with list_xrefs). |
 | `xref_clip` | `handle` handle of an object: hexadecimal text such as '71B7', from a read action<br>`points?` [[x,y], ...] boundary<br>`rectangle?` [xmin, ymin, xmax, ymax]<br>`remove?` true | Clip an xref or block reference to a polygon or rectangle (XCLIP, showing the inside); or remove its clip. An inverted clip is not possible through the API (use XCLIP > Invert clip in Civil 3D). |
 | `xref_reload` | `names?` xref names | Reload xrefs (all when names is omitted); runs after the commit. |
 | `xref_detach` | `names` xref names | Detach xrefs; runs after the commit. |
