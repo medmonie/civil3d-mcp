@@ -85,9 +85,21 @@ internal static class LandXmlOps
 
         var counts = new Dictionary<string, int>();
         if (points != null) counts["points"] = ExportPoints(c, root, points);
-        if (alignments != null) counts["alignments"] = ExportAlignments(c, root, alignments, profiles, out counts["profiles"]);
-        if (surfaces != null) counts["surfaces"] = ExportSurfaces(c, root, surfaces, out counts["surfacePoints"], out counts["surfaceFaces"]);
-        if (networks != null) counts["pipeNetworks"] = ExportNetworks(c, root, networks, netType, out counts["structures"], out counts["pipes"]);
+        if (alignments != null)
+        {
+            counts["alignments"] = ExportAlignments(c, root, alignments, profiles, out int np);
+            counts["profiles"] = np;
+        }
+        if (surfaces != null)
+        {
+            counts["surfaces"] = ExportSurfaces(c, root, surfaces, out int pts, out int faces);
+            counts["surfacePoints"] = pts; counts["surfaceFaces"] = faces;
+        }
+        if (networks != null)
+        {
+            counts["pipeNetworks"] = ExportNetworks(c, root, networks, netType, out int nStructs, out int nPipes);
+            counts["structures"] = nStructs; counts["pipes"] = nPipes;
+        }
 
         var doc = new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
         c.AfterCommit.Add(() =>
