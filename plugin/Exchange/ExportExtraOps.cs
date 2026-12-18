@@ -264,7 +264,12 @@ internal static class ExportExtraOps
         object filedia = 1;
         try { filedia = CoreApp.GetSystemVariable("FILEDIA"); } catch { }
         // FILEDIA 0 makes NWCOUT ask for the file name on the command line instead of a Save As dialog; put it back after.
-        string script = "_.FILEDIA\n0\n_NWCOUT\n\"" + path + "\"\n_.FILEDIA\n" + Convert.ToString(filedia, Inv) + "\n";
+        // NWCOUT 2027 with FILEDIA 0 asks one thing, "File name <drawing.nwc>:". A quoted answer was not taken as the name
+        // (live run 2: the exporter then tried to write over the open .dwg), so the path is typed bare, which means it
+        // cannot hold a space (a space would end the answer).
+        if (path.Contains(' '))
+            throw new ArgumentException($"{op}: the path cannot contain spaces (NWCOUT's command-line file name prompt ends at a space); use a folder without spaces.");
+        string script = "_.FILEDIA\n0\n_NWCOUT\n" + path + "\n_.FILEDIA\n" + Convert.ToString(filedia, Inv) + "\n";
         return Queue(c, op, path, script, new { path, drawing = c.Doc.Name, release },
                      "Navisworks cache (NWC) of the drawing" + (defined ? "" : " (exporter loads on first use)"));
     }

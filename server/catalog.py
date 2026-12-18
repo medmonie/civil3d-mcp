@@ -735,7 +735,7 @@ EDIT_GROUPS: dict[str, Group] = {
         "nwc_export": ("Export the drawing as a Navisworks cache (.nwc) with NWCOUT. Needs the Navisworks exporter for this Civil 3D "
                        "release; refused, saying what was found, when it is not installed. Runs on the command line after the batch "
                        "is committed and finishes after the reply; check the file with file_info.",
-                       {"path": "full path ending in .nwc", "overwrite?": "default false"}),
+                       {"path": "full path ending in .nwc, without spaces (typed at NWCOUT's file name prompt)", "overwrite?": "default false"}),
     },
     "AutoCAD styles and set-up": {
         "text_style_create": ("Create (or update) a text style.",
