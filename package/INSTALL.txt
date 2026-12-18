@@ -24,7 +24,8 @@ The package includes the MCP server. Python and the .NET SDK are only needed to 
    - Google Antigravity: merge gemini_mcp_config_snippet.json into ~/.gemini/config/mcp_config.json
      (older IDE versions: ~/.gemini/antigravity/mcp_config.json).
 4. Start Civil 3D and open a drawing. Confirm the publisher/path if Civil 3D asks whether to load the plug-in.
-5. Run MCPSTATUS in the Civil 3D command line. It should say the bridge is listening.
+5. The bridge starts by itself with Civil 3D: the command line of the first drawing says it is listening.
+   No command is needed. Run MCPSTATUS any time to see the status again.
 6. In a local chat with the server enabled, ask "Ping Civil 3D and tell me which drawing is open."
 
 Permissions

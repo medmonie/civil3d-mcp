@@ -58,7 +58,8 @@ release and Civil 3D loads the one that matches it.
 3. Start Claude Desktop / Codex / Gemini again. Connect a client by hand (next section) only if the installer listed it as
    FAILED or not installed, or for the ChatGPT desktop app.
 4. Start Civil 3D and open a drawing. If Civil 3D asks whether to load `C3dMcpBridge.dll`, verify the path and publisher
-   details, then choose **Always Load**. Run **`MCPSTATUS`** in the Civil 3D command line.
+   details, then choose **Always Load**. The bridge starts with Civil 3D and prints its status on the command line of
+   the first drawing; no command is needed. `MCPSTATUS` shows the same status at any time.
 5. In a chat, ask *“Ping Civil 3D and tell me which drawing is open.”*
 
 ### Connect your MCP client
@@ -256,7 +257,7 @@ Commands in the Civil 3D command line:
 
 | Command | Effect |
 |---|---|
-| `MCPSTATUS` | Shows version, port and whether editing is allowed. It selects this Civil 3D instance for MCP calls. A second Civil 3D opened while one is running does not take over by itself: it stays idle until you run `MCPSTATUS` in it, and `ping` lists every running instance. When the target closes, another running instance takes over. |
+| `MCPSTATUS` | Shows version, port and whether editing is allowed. It selects this Civil 3D instance for MCP calls. You do not need it for a single Civil 3D: the bridge registers itself at start-up and re-registers within a few seconds if its connection file goes missing or points to a Civil 3D that closed, crashed or stopped answering. A second Civil 3D opened while a healthy one is running does not take over by itself: it stays idle until you run `MCPSTATUS` in it, and `ping` lists every running instance. When the target closes, another running instance takes over. |
 | `MCPALLOW` | Allows editing of the active drawing without the dialog. |
 | `MCPREVOKE` | Revokes edit permission for all open drawings in this Civil 3D instance. |
 
@@ -568,7 +569,7 @@ Also good to know:
 
 | Symptom | Cause and fix |
 |---|---|
-| "Civil 3D is not reachable" | Civil 3D is not running, or the plugin did not load. Type `MCPSTATUS` in Civil 3D. If the command is unknown, the plugin is not loaded: check that `%APPDATA%\Autodesk\ApplicationPlugins\C3dMcpBridge.bundle` exists and restart Civil 3D; answer the load question with *Always Load*. |
+| "Civil 3D is not reachable" | Civil 3D is not running, or the plugin did not load (if Civil 3D was just started, wait a few seconds and retry). Type `MCPSTATUS` in Civil 3D. If the command is unknown, the plugin is not loaded: check that `%APPDATA%\Autodesk\ApplicationPlugins\C3dMcpBridge.bundle` exists and restart Civil 3D; answer the load question with *Always Load*. |
 | "Could not reach Civil 3D on port ..." | That Civil 3D was closed. Type `MCPSTATUS` in the one you want. `ping` → `otherInstances` shows when more than one Civil 3D is open. |
 | "Unknown action" / "Unknown edit operation" | Check the server's startup mode and version. Restart the MCP client after updating. |
 | `help` shows `missingInPlugin` | Civil 3D is still running the old plugin. Restart Civil 3D. |

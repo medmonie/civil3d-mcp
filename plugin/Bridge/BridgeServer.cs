@@ -53,6 +53,75 @@ internal static class BridgeServer
 
         var ct = _cts.Token;
         _ = Task.Run(() => AcceptLoop(started, ct));
+
+        // Keep this instance reachable for as long as Civil 3D is open, without MCPSTATUS: see Watch().
+        _watchdog = new System.Threading.Timer(_ => Watch(), null, WatchInterval, WatchInterval);
+    }
+
+    // ---- Self-healing target registration -------------------------------------------------------------------------
+    // bridge.json can go missing or go stale while this Civil 3D is still running: an earlier Civil 3D that crashed or
+    // hung on exit (its acad.exe still alive, its listener gone), a fast restart racing the old process's hand-over, or
+    // the data folder being cleaned. Before this watchdog, each of those left MCP clients with "Civil 3D is not
+    // reachable" until MCPSTATUS was typed. Every few seconds, on a timer thread (file and socket work only, never the
+    // AutoCAD API), the instance claims the target when nobody healthy holds it. It never takes over from another live
+    // instance that still answers, so a second Civil 3D stays idle until MCPSTATUS is run in it, as before.
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(3);
+    private const int ProbeTimeoutMs = 1000;
+    private const int FailedProbesBeforeTakeover = 2;   // ~6 s of a silent target before this instance takes over
+    private static System.Threading.Timer? _watchdog;
+    private static int _watching;
+    private static int _failedProbes;
+
+    /// <summary>When the watchdog last (re)claimed bridge.json for this instance; null if it never had to.</summary>
+    public static DateTime? LastAutoClaimUtc { get; private set; }
+
+    private static void Watch()
+    {
+        if (_listener == null || Interlocked.Exchange(ref _watching, 1) == 1) return;
+        try
+        {
+            if (!File.Exists(InstanceFile(Environment.ProcessId))) WriteInstanceFile();
+            if (BridgeFileIsMine()) { _failedProbes = 0; return; }
+
+            var target = File.Exists(BridgeFile) ? ReadTarget(BridgeFile) : null;
+            bool claim;
+            if (target == null || !Alive(target.Value.pid)) claim = true;        // missing, unreadable or dead owner
+            else if (Answers(target.Value.port)) { _failedProbes = 0; claim = false; }   // healthy instance: leave it
+            else claim = ++_failedProbes >= FailedProbesBeforeTakeover;          // live process, dead listener
+
+            if (claim)
+            {
+                WriteBridgeFile();
+                _failedProbes = 0;
+                LastAutoClaimUtc = DateTime.UtcNow;
+            }
+        }
+        catch { /* best effort; the next tick tries again */ }
+        finally { Interlocked.Exchange(ref _watching, 0); }
+    }
+
+    private static (int pid, int port)? ReadTarget(string file)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(File.ReadAllText(file));
+            var r = d.RootElement;
+            return (r.GetProperty("pid").GetInt32(), r.TryGetProperty("port", out var p) ? p.GetInt32() : 0);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Does something accept connections on 127.0.0.1:port? The bridge treats an empty connection as idle.</summary>
+    private static bool Answers(int port)
+    {
+        if (port is < 1 or > 65535) return false;
+        try
+        {
+            using var probe = new TcpClient();
+            var connect = probe.ConnectAsync(IPAddress.Loopback, port);
+            return connect.Wait(ProbeTimeoutMs) && probe.Connected;
+        }
+        catch { return false; }
     }
 
     /// <summary>False when another running Civil 3D instance is the MCP target.</summary>
@@ -76,7 +145,11 @@ internal static class BridgeServer
         WriteAtomically(BridgeFile, ConnectionJson());
     }
 
-    private static void WriteInstanceFile() => WriteAtomically(InstanceFile(Environment.ProcessId), ConnectionJson());
+    private static void WriteInstanceFile()
+    {
+        if (_listener == null) return;   // the watchdog may tick once more while Stop() runs
+        WriteAtomically(InstanceFile(Environment.ProcessId), ConnectionJson());
+    }
 
     /// <summary>The MCP server reads bridge.json on every call: never let it see a half-written file.</summary>
     private static void WriteAtomically(string file, string text)
@@ -161,6 +234,8 @@ internal static class BridgeServer
 
     public static void Stop()
     {
+        try { _watchdog?.Dispose(); } catch { /* shutting down */ }
+        _watchdog = null;
         var listener = _listener;
         _listener = null;   // first: the accept loop reads this to tell a shutdown from a failed accept
         try { _cts?.Cancel(); } catch { /* shutting down */ }
@@ -185,7 +260,8 @@ internal static class BridgeServer
         : $"Civil 3D MCP bridge v{BridgeInfo.Version} listening on 127.0.0.1:{Port} (" +
           $"UI context: {(MainThread.HasUiContext ? "yes" : "NO")}; editing: {(WriteGate.Granted ? "allowed for the active drawing" : "not allowed yet")}). " +
           (_acceptError is string failing ? $"WARNING: the listener is failing to accept connections: {failing}. " : "") +
-          (IsTarget ? $"This instance is the MCP target. Connection details: {BridgeFile}"
+          (IsTarget ? $"This instance is the MCP target. Connection details: {BridgeFile}" +
+                      (LastAutoClaimUtc is DateTime t ? $" (re-registered automatically at {t.ToLocalTime():HH:mm:ss})." : "")
                     : $"Another Civil 3D instance (pid {TargetInstance()?.pid}) is the MCP target; run MCPSTATUS here to make this one the target.");
 
     /// <summary>Why the last accept failed (shown by MCPSTATUS); null while the listener is healthy.</summary>

@@ -18,15 +18,31 @@ public class Plugin : AcRt.IExtensionApplication
         try
         {
             BridgeServer.Start();
-            Log(BridgeServer.Describe());
         }
         catch (Exception ex)
         {
-            Log("Civil 3D MCP bridge failed to start: " + ex.Message);
+            _startError = "Civil 3D MCP bridge failed to start: " + ex.Message;
         }
+        // At start-up no drawing is open yet, so the message above would go nowhere. Show it on the command line of
+        // the first drawing instead, and let the first idle tick capture the UI context if Initialize was too early.
+        AcApp.Idle += OnFirstIdle;
     }
 
-    public void Terminate() => BridgeServer.Stop();
+    private static string? _startError;
+
+    private static void OnFirstIdle(object? sender, EventArgs e)
+    {
+        MainThread.EnsureUiContext();
+        if (AcApp.DocumentManager.MdiActiveDocument == null) return;   // wait for the first drawing
+        AcApp.Idle -= OnFirstIdle;
+        Log(_startError ?? BridgeServer.Describe());
+    }
+
+    public void Terminate()
+    {
+        try { AcApp.Idle -= OnFirstIdle; } catch { /* shutting down */ }
+        BridgeServer.Stop();
+    }
 
     internal static void Log(string message)
     {
