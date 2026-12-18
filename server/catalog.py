@@ -68,6 +68,9 @@ READ_GROUPS: dict[str, Group] = {
                           {"window?": "[[x1, y1], [x2, y2]] model-space area", "handles?": "objects to frame",
                            "margin?": "around the objects, fraction of their size (default 0.1)",
                            "layout?": "a paper layout to show whole (default Model)", "width?": "pixels, 320-2400 (default 1280; the plotter's nearest size)"}),
+        "file_info": ("Whether a file exists, its size and when it was last written; use it to check exports that finish after "
+                      "the reply (autocad_export, nwc_export).",
+                      {"path": "full path"}),
         "show_objects": ("Show the person objects in Civil 3D: select them (grips) and zoom to them, or zoom to a window. "
                          "Changes only the screen (view and selection), never the drawing. Objects on a layout make that layout current.",
                          {"handles?": "objects to show", "window?": "[[x1, y1], [x2, y2]] area to zoom to",
@@ -710,9 +713,29 @@ EDIT_GROUPS: dict[str, Group] = {
         "etransmit": ("Pack the drawing and everything it needs into one .zip, like eTransmit with one folder: the drawing as it is "
                       "now, xrefs (nested too), images, PDF / DWF / DGN underlays, SHX fonts, plot style tables and plotters. "
                       "References in every packed DWG are re-pathed to the package; transmittal.txt lists the files and anything "
-                      "missing. Runs after the batch is committed. Data shortcut sources are not packed.",
+                      "missing. Runs after the batch is committed. Data shortcut references: their source drawings (from the "
+                      "current data shortcut project) are packed as they are; the receiver repairs the references to them.",
                       {"path": "full path ending in .zip", "version?": "save the DWGs as an older release: 2018 | 2013 | 2010 | 2007 | 2004 | 2000",
-                       "include_fonts?": "default true", "include_plot_files?": "ctb / stb and pc3, default true", "overwrite?": "default false"}),
+                       "include_fonts?": "default true", "include_plot_files?": "ctb / stb and pc3, default true",
+                       "include_shortcut_sources?": "pack data shortcut source drawings, default true", "overwrite?": "default false"}),
+        "surface_export": ("Write a surface to a file, no dialog, after the batch is committed: .tif = DEM (GeoTIFF grid, any surface "
+                           "type, Civil 3D's ExportToDEM); .xyz / .txt / .csv = the TIN points; .stl = binary STL mesh (relative to a "
+                           "local origin, faces up); .obj = Wavefront OBJ mesh. XYZ, STL and OBJ need a TIN surface.",
+                           {"surface": "name", "path": "full path ending in .tif, .xyz, .txt, .csv, .stl or .obj",
+                            "grid_spacing?": "DEM cell size in drawing units (required for .tif)",
+                            "elevation?": "DEM cell value: sample (default, at the grid point) | average",
+                            "null_elevation?": "DEM value for cells outside the surface", "coordinate_system?": "DEM only, used when the drawing has none",
+                            "origin?": "[x, y, z] subtracted from every point (STL default: lower-left of the surface)",
+                            "delimiter?": "XYZ: space (default) | , | ; | tab (.csv defaults to ,)",
+                            "max_triangles?": "default 2000000", "overwrite?": "default false"}),
+        "autocad_export": ("Export the drawing as plain AutoCAD (Civil 3D's -EXPORTTOAUTOCAD): Civil 3D objects exploded to lines, "
+                           "text and blocks, readable without Civil 3D. Runs on the command line after the batch is committed and "
+                           "finishes after the reply; check the file with file_info.",
+                           {"path": "full path ending in .dwg (not the open drawing)", "bind_xrefs?": "default true", "overwrite?": "default false"}),
+        "nwc_export": ("Export the drawing as a Navisworks cache (.nwc) with NWCOUT. Needs the Navisworks exporter for this Civil 3D "
+                       "release; refused, saying what was found, when it is not installed. Runs on the command line after the batch "
+                       "is committed and finishes after the reply; check the file with file_info.",
+                       {"path": "full path ending in .nwc", "overwrite?": "default false"}),
     },
     "AutoCAD styles and set-up": {
         "text_style_create": ("Create (or update) a text style.",

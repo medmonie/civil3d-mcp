@@ -9,7 +9,8 @@ namespace C3dMcpBridge;
 /// images, PDF / DWF / DGN underlays, SHX fonts, plot style tables and plotter configurations. Every DWG in the package is
 /// re-pathed to the bare file names, so the package opens on another PC without broken references. No dialog and no
 /// command line: the package is built through the API after the batch commits. A transmittal.txt in the zip lists every
-/// file and every reference that could not be found. Civil 3D data shortcut sources are not followed.
+/// file and every reference that could not be found. Civil 3D data shortcut references: the source drawings named in the current data shortcut
+/// project are packed as they are (include_shortcut_sources).
 /// </summary>
 internal static class TransmitOps
 {
@@ -42,17 +43,37 @@ internal static class TransmitOps
         // A preview of the first level now (it is what the receipt shows); the package itself follows the commit.
         var preview = new Package(c.Db, opt, preview: true);
         preview.Scan(c.Db, c.Tr, host, repath: false);
-        int references = 0;
-        try
+        // Data shortcut references: their source drawings are found through the current data shortcut project and
+        // packed as they are (the receiver repairs the references to them: Data Shortcuts > Repair Broken References).
+        var refs = ReferenceNames(c);
+        var sources = new List<string>();
+        if (refs.Count > 0)
         {
-            foreach (ObjectId id in AllAlignmentIds(c.Civ, c.Tr))
-                if (c.Tr.GetObject(id, OpenMode.ForRead) is CivilDb.Entity e && e.IsReferenceObject) references++;
-            foreach (ObjectId id in c.Civ.GetSurfaceIds())
-                if (c.Tr.GetObject(id, OpenMode.ForRead) is CivilDb.Entity e && e.IsReferenceObject) references++;
+            bool packSources = BoolParam(p, "include_shortcut_sources") ?? true;
+            string? reason = "include_shortcut_sources is false";
+            var published = new List<(string Name, string File)>();
+            if (packSources)
+            {
+                published = ShortcutSources(out string? why);
+                reason = published.Count == 0 ? why ?? "the current data shortcut project lists no published items" : null;
+            }
+            var unresolved = new List<string>();
+            foreach (var r in refs)
+            {
+                var hit = published.FirstOrDefault(x => SameName(x.Name, r));
+                if (hit.File != null && File.Exists(hit.File)) { if (!sources.Contains(hit.File, StringComparer.OrdinalIgnoreCase)) sources.Add(hit.File); }
+                else unresolved.Add(r);
+            }
+            foreach (var src in sources) preview.AddFile(src, "shortcut source");
+            if (unresolved.Count > 0)
+            {
+                foreach (var u in unresolved) preview.Note($"data shortcut source of {u}");
+                c.Warn($"{op}: the source drawing of {unresolved.Count} data shortcut reference(s) ({string.Join(", ", unresolved.Take(8))}) was not found"
+                       + (reason != null ? $" ({reason})" : " in the current data shortcut project") + "; set the data shortcut project folder, or promote them first.");
+            }
+            if (sources.Count > 0)
+                c.Warn($"{op}: {sources.Count} data shortcut source drawing(s) are packed as they are; on the receiving PC repair the references to them (Data Shortcuts > Repair Broken References) or promote them before sending.");
         }
-        catch { /* a release without the flag: no warning */ }
-        if (references > 0)
-            c.Warn($"{op}: {references} alignment(s) / surface(s) are data shortcut references; their source drawings are not packed. Promote them or send the data shortcut project too.");
         if (preview.Missing.Count > 0)
             c.Warn($"{op}: {preview.Missing.Count} referenced file(s) were not found and will be listed as missing in transmittal.txt.");
 
@@ -61,6 +82,7 @@ internal static class TransmitOps
         c.AfterCommit.Add(() =>
         {
             var pack = new Package(db, opt, preview: false);
+            foreach (var src in sources) pack.AddFile(src, "shortcut source");
             var report = pack.Build(mainName, host, target, docName);
             Audit.Write(op, new { target, files = report.Files, missing = report.Missing });
         });
@@ -71,6 +93,72 @@ internal static class TransmitOps
             missing = preview.Missing,
             note = "The package is built after the batch is committed. Nested references of xrefs are added then and listed in transmittal.txt inside the zip.",
         };
+    }
+
+    /// <summary>Names of the alignments, profiles, surfaces and pipe networks that are data shortcut references.</summary>
+    private static List<string> ReferenceNames(EditContext c)
+    {
+        var names = new List<string>();
+        void Add(ObjectId id)
+        {
+            try { if (c.Tr.GetObject(id, OpenMode.ForRead) is CivilDb.Entity e && e.IsReferenceObject && !names.Contains(e.Name)) names.Add(e.Name); }
+            catch { /* a release without the flag, or an object that cannot be opened */ }
+        }
+        try
+        {
+            foreach (ObjectId id in AllAlignmentIds(c.Civ, c.Tr))
+            {
+                Add(id);
+                try { if (c.Tr.GetObject(id, OpenMode.ForRead) is CivilDb.Alignment a) foreach (ObjectId pid in a.GetProfileIds()) Add(pid); } catch { }
+            }
+            foreach (ObjectId id in c.Civ.GetSurfaceIds()) Add(id);
+            foreach (ObjectId id in c.Civ.GetPipeNetworkIds()) Add(id);
+        }
+        catch { /* no Civil 3D content */ }
+        return names;
+    }
+
+    /// <summary>
+    /// The published items of the current data shortcut project with their source drawing, read through
+    /// Autodesk.Civil.DataShortcuts by name (DataShortcutManager's members differ between releases). Empty, with the
+    /// reason in why, when there is no project or the API is missing.
+    /// </summary>
+    private static List<(string Name, string File)> ShortcutSources(out string? why)
+    {
+        var list = new List<(string, string)>();
+        why = null;
+        try
+        {
+            var asm = typeof(CivilDb.Entity).Assembly;
+            var ds = asm.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts");
+            var create = ds?.GetMethod("CreateDataShortcutManager", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (create == null) { why = "this release has no DataShortcuts API"; return list; }
+            var args = new object?[create.GetParameters().Length];
+            for (int i = 0; i < args.Length; i++) args[i] = false;
+            var mgr = create.Invoke(null, args);
+            if (mgr == null || (args.Length > 0 && args[0] is false)) { why = "no data shortcut project is set as the working project"; return list; }
+            try
+            {
+                var t = mgr.GetType();
+                int n = Convert.ToInt32(t.GetMethod("GetPublishedItemsCount")?.Invoke(mgr, null) ?? 0);
+                var at = t.GetMethod("GetPublishedItemAt");
+                for (int i = 0; i < n && at != null; i++)
+                {
+                    var item = at.Invoke(mgr, new object[] { i });
+                    if (item == null) continue;
+                    string? Prop(string prop) => item.GetType().GetProperty(prop)?.GetValue(item) as string;
+                    string name = Prop("Name") ?? "";
+                    string file = Prop("SourceFileName") ?? "", folder = Prop("SourceLocation") ?? "";
+                    if (file.Length == 0) continue;
+                    if (!Path.IsPathRooted(file) && folder.Length > 0) file = Path.Combine(folder, file);
+                    list.Add((name, file));
+                }
+            }
+            finally { (mgr as IDisposable)?.Dispose(); }
+        }
+        catch (System.Reflection.TargetInvocationException ex) { why = "data shortcut project: " + (ex.InnerException?.Message ?? ex.Message); }
+        catch (Exception ex) { why = "data shortcut project: " + ex.Message; }
+        return list;
     }
 
     internal sealed record Entry(string Name, string Kind, string Source);
@@ -101,6 +189,12 @@ internal static class TransmitOps
         }
 
         private void Miss(string what) { if (!Missing.Contains(what)) Missing.Add(what); }
+
+        /// <summary>A file packed as it is (not re-pathed), e.g. a data shortcut source drawing.</summary>
+        public void AddFile(string source, string kind) => Reserve(source, kind);
+
+        /// <summary>Listed as missing in the receipt and transmittal.txt.</summary>
+        public void Note(string missing) => Miss(missing);
 
         /// <summary>The file a stored path points at, looked for the way AutoCAD does: as stored, beside the host
         /// drawing, then on the support paths.</summary>

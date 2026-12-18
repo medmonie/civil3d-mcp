@@ -60,6 +60,7 @@ internal static class EditEngine
         MapExchangeOps.Register(Ops);
         LandXmlOps.Register(Ops);
         ImageOps.Register(Ops);
+        ExportExtraOps.Register(Ops);
     }
 
     public static List<string> OperationNames => Ops.Keys.OrderBy(k => k).ToList();

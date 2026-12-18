@@ -8,6 +8,7 @@ quit Civil 3D with "No" afterwards. Output: tests\\results\\v031.txt; the export
 """
 import csv
 import json
+import time
 import re
 import sys
 import uuid
@@ -246,11 +247,54 @@ def images():
     check("plot_image wrote PNG and JPG", Path(p("model.png")).exists() and Path(p("model.jpg")).exists())
 
 
+# ---------------------------------------------------------------- surface files, plain AutoCAD, NWC
+def wait_file(path, seconds=90):
+    """The command-line exports finish after the reply: poll file_info until the file is there and stops growing."""
+    last = -1
+    for _ in range(seconds):
+        info = read("file_info", quiet=True, path=path)
+        if info.get("exists") and info.get("bytes") == last:
+            return info
+        last = info.get("bytes", -1) if info.get("exists") else -1
+        time.sleep(1)
+    return read("file_info", quiet=True, path=path)
+
+
+def round2():
+    out = edit("surface_export dem, xyz, stl, obj", [
+        {"op": "surface_export", "surface": EG, "path": p("eg.tif"), "grid_spacing": 5},
+        {"op": "surface_export", "surface": EG, "path": p("eg.xyz")},
+        {"op": "surface_export", "surface": EG, "path": p("eg.stl")},
+        {"op": "surface_export", "surface": EG, "path": p("eg.obj")}])
+    tif = Path(p("eg.tif")).read_bytes()[:4] if Path(p("eg.tif")).exists() else b""
+    check("DEM is a TIFF", tif in (b"II*\x00", b"MM\x00*"), str(tif))
+    xyz = Path(p("eg.xyz")).read_text().split("\n") if Path(p("eg.xyz")).exists() else []
+    pts = result(out, 1).get("points")
+    check("XYZ has one line per point", len([l for l in xyz if l.strip()]) == pts, f"{len(xyz)} lines, {pts} points")
+    tri = result(out, 2).get("triangles") or 0
+    size = Path(p("eg.stl")).stat().st_size if Path(p("eg.stl")).exists() else 0
+    check("STL size is 84 + 50 per triangle", tri > 0 and size == 84 + 50 * tri, f"{size} bytes, {tri} triangles")
+    obj = Path(p("eg.obj")).read_text().split("\n") if Path(p("eg.obj")).exists() else []
+    check("OBJ has the points and faces", sum(l.startswith("v ") for l in obj) == pts and sum(l.startswith("f ") for l in obj) == tri)
+
+    edit("autocad_export", [{"op": "autocad_export", "path": p("plain.dwg")}])
+    info = wait_file(p("plain.dwg"))
+    check("plain AutoCAD DWG written", info.get("exists") is True and info.get("bytes", 0) > 10000, str(info))
+
+    out = edit("nwc_export", [{"op": "nwc_export", "path": p("model.nwc")}], must=False)
+    if out.get("applied"):
+        info = wait_file(p("model.nwc"), 180)
+        check("NWC written", info.get("exists") is True and info.get("bytes", 0) > 0, str(info))
+    else:
+        note("NWC refused (exporter not installed?)", str(out.get("error") or out)[:400])
+
+
 run(dwg_dxf)
 run(images)
 run(landxml)
 run(csv_tables)
 run(saved_formats)
+run(round2)
 
 print("\n===== summary")
 fails = [k for k, v in RESULTS.items() if v == "FAIL"]

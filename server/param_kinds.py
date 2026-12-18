@@ -146,6 +146,11 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "attribute_set": {
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
     },
+    "autocad_export": {
+        "bind_xrefs": "true or false",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+    },
     "band_style_set": {
         "height": "number above 0",
         "kind": "text",
@@ -737,6 +742,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "etransmit": {
         "include_fonts": "true or false",
         "include_plot_files": "true or false",
+        "include_shortcut_sources": "true or false",
         "overwrite": "true or false",
         "path": "full path of a file",
         "version": "text",
@@ -761,6 +767,9 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "name": "text",
         "radii": "list",
         "raise": "number",
+    },
+    "file_info": {
+        "path": "full path of a file",
     },
     "get_alignment_geometry": {
         "alignment": "name of an existing alignment",
@@ -1186,6 +1195,10 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "from": "text",
         "network": "text",
         "to": "text",
+    },
+    "nwc_export": {
+        "overwrite": "true or false",
+        "path": "full path of a file",
     },
     "object_set": {
         "alignment": "name of an existing alignment",
@@ -1837,6 +1850,18 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "walls": "list",
         "weeding_angle": "number",
         "weeding_distance": "number",
+    },
+    "surface_export": {
+        "coordinate_system": "text",
+        "delimiter": "text",
+        "elevation": "one of: sample | average (default sample)",
+        "grid_spacing": "number",
+        "max_triangles": "whole number 1 to 20000000 (default 2000000)",
+        "null_elevation": "number",
+        "origin": "[x, y] or [x, y, z]",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+        "surface": "name of an existing surface",
     },
     "surface_extract": {
         "elevations": "list of numbers",

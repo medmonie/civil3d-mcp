@@ -37,8 +37,20 @@ run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the liv
 - **`etransmit`**: the drawing as it is open, its xrefs (nested ones too), images, PDF / DWF / DGN underlays, SHX
   fonts, plot style tables and plotter configurations in one .zip, every DWG re-pathed to the package's flat folder,
   optionally saved as an older release, with a transmittal.txt listing files and missing references. Built through
-  the API (no `-ETRANSMIT` on the command line, so `command_run` still takes no client text). Data shortcut sources are
-  not packed (warned).
+  the API (no `-ETRANSMIT` on the command line, so `command_run` still takes no client text). Data shortcut
+  references: the source drawings of the referenced alignments, profiles, surfaces and pipe networks are looked up in
+  the current data shortcut project and packed as they are (`include_shortcut_sources`, default true); the receiver
+  repairs the references to them. Sources that cannot be found are warned and listed as missing.
+- **`surface_export`**: a surface to a DEM (GeoTIFF, any surface type, Civil 3D's `ExportToDEM` called by name so the
+  enum and overloads of each release are matched at run time), or a TIN surface to XYZ points, a binary STL mesh
+  (relative to a local origin because STL stores 32-bit floats; faces point up) or a Wavefront OBJ mesh.
+- **`autocad_export`**: the drawing as plain AutoCAD through Civil 3D's `-EXPORTTOAUTOCAD` (Civil 3D objects exploded,
+  xrefs bound unless `bind_xrefs: false`). **`nwc_export`**: the drawing as a Navisworks cache through NWCOUT, with
+  FILEDIA 0 for the run and put back after. Refused with what was found when neither the NWCOUT command nor a
+  Navisworks exporter bundle for this release is installed (e.g. only the 2024 exporter). Both are typed on the command
+  line after the commit, with a validated, quoted path (full path, file policy, no quotes, semicolons or control
+  characters; an existing file needs `overwrite` and is deleted first so the command asks nothing). They finish after
+  the reply, so the new read **`file_info`** (exists, bytes, modified) checks the result.
 
 ## 0.30.0
 
