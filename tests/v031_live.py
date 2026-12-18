@@ -151,9 +151,8 @@ def dwg_dxf():
         {"op": "drawing_import", "path": p("sel2010.dxf"), "dx": 1000, "layer": f"SHP {tag}"}])
     check("drawing_import brought 2 objects", result(out).get("objects") == 2, str(result(out))[:300])
     # xref_attach before any Map 3D / Publish step, to tell an xref problem from a working-database leak (live run 3)
-    out = edit("xref_attach early (no Map step before)", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"XE {tag}", "at": [ox + 9000, oy]}])
-    if out.get("applied"):
-        edit("xref_detach early", [{"op": "xref_detach", "names": [f"XE {tag}"]}], must=False)
+    out = edit("xref_attach refuses a copy of the open drawing", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"XE {tag}", "at": [ox + 9000, oy]}], must=False)
+    check("xref_attach refuses a copy of the open drawing", out.get("applied") is not True and "copy of the open drawing" in json.dumps(out), str(out.get("error"))[:300])
     # the same with a plain AutoCAD file (two polylines, no Civil 3D objects): tells a Civil 3D copy apart from xrefs in general
     edit("drawing_save a selection DWG for an xref", [{"op": "drawing_save", "path": p("sel.dwg"), "handles": PL, "base_point": [ox, oy + 200, 0]}])
     out = edit("xref_attach a plain DWG", [{"op": "xref_attach", "path": p("sel.dwg"), "name": f"XS {tag}", "at": [ox + 9500, oy]}])
@@ -234,12 +233,12 @@ def saved_formats():
     back = read("list_entities", quiet=True, layer=f"SHPIN {tag}", limit=50)
     n = len(back.get("entities") or back.get("items") or [])
     check("shapefile import made objects on the layer", n >= 2, str(n))
-    edit("xref for the package", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"X {tag}", "at": [ox + 5000, oy]}])
+    edit("xref for the package", [{"op": "xref_attach", "path": p("sel.dwg"), "name": f"X {tag}", "at": [ox + 5000, oy]}])
     out = edit("etransmit", [{"op": "etransmit", "path": p("package.zip"), "version": "2018"}])
     show("etransmit receipt", result(out))
     names = zipfile.ZipFile(p("package.zip")).namelist() if Path(p("package.zip")).exists() else []
     check("package holds the drawing, the xref and transmittal.txt",
-          f"v031_mcp_test_{tag}.dwg" in names and "copy2013.dwg" in names and "transmittal.txt" in names, str(names))
+          f"v031_mcp_test_{tag}.dwg" in names and "sel.dwg" in names and "transmittal.txt" in names, str(names))
 
 
 # ---------------------------------------------------------------- images

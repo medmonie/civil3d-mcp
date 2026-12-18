@@ -61,6 +61,9 @@ run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the liv
   from drawing objects; `block_replace` swaps references to another block keeping position, scale, rotation and
   shared attribute values; `block_delete` deletes definitions (with their references on request); `attribute_set`
   takes `properties` for one reference's attribute look; the read `get_block_definition` reports a definition whole.
+- **`xref_attach` refuses a copy of the open drawing** (same fingerprint GUID, e.g. a `drawing_save` copy) with a clear
+  message: Civil 3D ran the attach and then refused the commit with eNotCurrentDatabase (live runs on 2027). A
+  selection DWG (`drawing_save` with `handles`) or an `autocad_export` attaches normally.
 
 ## 0.30.0
 

@@ -58,6 +58,17 @@ internal static class DocumentOps
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
         if (bt.Has(name)) throw new ArgumentException($"A block or xref named '{name}' already exists.");
         bool overlay = BoolParam(p, "overlay") ?? false;
+        // A full copy of the open drawing (drawing_save copy, SAVEAS) carries the same fingerprint GUID: Civil 3D lets the
+        // attach run and then refuses the commit with eNotCurrentDatabase (live runs 1-5 of 0.31; a plain DWG attaches).
+        try
+        {
+            using var side = new Database(false, true);
+            side.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, "");
+            if (!string.IsNullOrEmpty(side.FingerprintGuid) && SameName(side.FingerprintGuid, c.Db.FingerprintGuid))
+                throw new ArgumentException($"xref_attach: {Path.GetFileName(path)} is a copy of the open drawing (same fingerprint), which Civil 3D cannot attach. "
+                                            + "Write the objects you need with drawing_save handles (a new drawing), or export it with autocad_export, and attach that.");
+        }
+        catch (Autodesk.AutoCAD.Runtime.Exception) { /* unreadable here: let the attach report it */ }
         // Attaching reads the xref into a side database; Civil 3D can leave that as the working database, and the batch's
         // commit then fails with eNotCurrentDatabase (live run 3 of 0.31). The drawing is made working before and after.
         if (HostApplicationServices.WorkingDatabase != c.Db) HostApplicationServices.WorkingDatabase = c.Db;
