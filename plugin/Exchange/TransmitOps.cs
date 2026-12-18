@@ -364,8 +364,17 @@ internal static class TransmitOps
                 foreach (var m in Missing) txt.AppendLine("  " + m);
                 File.WriteAllText(Path.Combine(work, "transmittal.txt"), txt.ToString(), new UTF8Encoding(true));
                 // 5. the zip
-                if (File.Exists(target)) File.Delete(target);
-                ZipFile.CreateFromDirectory(work, target, CompressionLevel.Optimal, false);
+                // Built next to the target and moved over it in one step: a failed zip no longer costs the previous one.
+                string partial = target + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".partial";
+                try
+                {
+                    ZipFile.CreateFromDirectory(work, partial, CompressionLevel.Optimal, false);
+                    File.Move(partial, target, overwrite: true);
+                }
+                finally
+                {
+                    try { if (File.Exists(partial)) File.Delete(partial); } catch { /* best effort */ }
+                }
                 return (Files.Count, Missing.Count);
             }
             finally

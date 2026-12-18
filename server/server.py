@@ -446,16 +446,34 @@ def _require_sdk() -> None:
 
 
 def run_stdio(mcp: FastMCP) -> None:
-    # The SDK wraps and closes its stdin/stdout buffers on disconnect. Give it
-    # separate buffers so the bundled launcher can still flush the original streams.
-    stdin, stdout = sys.stdin, sys.stdout
-    with open(stdin.fileno(), encoding="utf-8", closefd=False) as mcp_in, \
-         open(stdout.fileno(), "w", encoding="utf-8", closefd=False) as mcp_out:
-        sys.stdin, sys.stdout = mcp_in, mcp_out
+    """Serve MCP on stdin / stdout with streams of our own, and point sys.stdout at stderr while it runs.
+
+    The SDK's stdio_server() wraps sys.stdout.buffer itself, so before this a stray print() anywhere in the process
+    (this server, openpyxl, a future module) went to the same buffer as the JSON-RPC frames and could split one. Now
+    only the SDK holds the protocol stream; print() lands in the client's log. newline="\n" keeps the frames LF-only on
+    Windows as well. closefd=False: the bundled launcher still owns and flushes the original handles.
+    """
+    from io import TextIOWrapper
+    from mcp.server.stdio import stdio_server
+
+    proto_in = TextIOWrapper(open(sys.stdin.fileno(), "rb", closefd=False), encoding="utf-8", errors="replace")
+    proto_out = TextIOWrapper(open(sys.stdout.fileno(), "wb", closefd=False), encoding="utf-8", newline="\n")
+    low_level = mcp._mcp_server   # FastMCP.run_stdio_async does exactly this with the SDK's own default streams
+
+    async def serve() -> None:
+        async with stdio_server(anyio.wrap_file(proto_in), anyio.wrap_file(proto_out)) as (read_stream, write_stream):
+            await low_level.run(read_stream, write_stream, low_level.create_initialization_options())
+
+    saved = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        anyio.run(serve)
+    finally:
+        sys.stdout = saved
         try:
-            mcp.run(transport="stdio")
-        finally:
-            sys.stdin, sys.stdout = stdin, stdout
+            proto_out.flush()
+        except (OSError, ValueError):
+            pass
 
 
 if __name__ == "__main__":

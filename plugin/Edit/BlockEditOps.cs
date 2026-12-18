@@ -31,6 +31,38 @@ internal static class BlockEditOps
 
     // ---------------------------------------------------------------- references
 
+    /// <summary>
+    /// Would a reference of block 'inserted' placed inside block 'host' make a block contain itself? True when they are
+    /// the same block or when 'inserted' already holds 'host' at any depth (nested references, dynamic copies included).
+    /// AutoCAD's INSERT refuses that; the API does not, and a self-containing definition recurses for ever on the next
+    /// regen or save (Civil 3D stops responding or crashes, and a saved file is damaged).
+    /// </summary>
+    internal static bool WouldNestItself(Transaction tr, ObjectId host, ObjectId inserted)
+    {
+        if (host == inserted) return true;
+        var seen = new HashSet<ObjectId>();
+        var stack = new Stack<ObjectId>();
+        stack.Push(inserted);
+        var refClass = Autodesk.AutoCAD.Runtime.RXObject.GetClass(typeof(BlockReference));
+        while (stack.Count > 0)
+        {
+            var defId = stack.Pop();
+            if (!seen.Add(defId)) continue;
+            var def = (BlockTableRecord)tr.GetObject(defId, OpenMode.ForRead);
+            foreach (ObjectId id in def)
+            {
+                if (id.IsErased || !id.ObjectClass.IsDerivedFrom(refClass)) continue;
+                var child = ((BlockReference)tr.GetObject(id, OpenMode.ForRead)).BlockTableRecord;
+                if (child == host) return true;
+                stack.Push(child);
+            }
+            if (def.IsDynamicBlock)
+                foreach (ObjectId anon in def.GetAnonymousBlockIds()) stack.Push(anon);
+        }
+        return false;
+    }
+
+
     /// <summary>Every reference of a definition, those of its dynamic (anonymous) copies included.</summary>
     internal static List<ObjectId> References(Transaction tr, BlockTableRecord def)
     {
@@ -291,7 +323,12 @@ internal static class BlockEditOps
         var done = new List<string>();
         foreach (var br in refs)
         {
-            if (br is { IsDynamicBlock: true } && !target.IsDynamicBlock) { /* a dynamic reference becomes a plain one */ }
+            // A reference that sits inside another definition (from: every reference, nested ones too) must not end up
+            // inside a block that contains that definition: 'to' would then contain itself.
+            var owner = (BlockTableRecord)c.Tr.GetObject(br.OwnerId, OpenMode.ForRead);
+            if (!owner.IsLayout && WouldNestItself(c.Tr, owner.ObjectId, target.ObjectId))
+                throw new ArgumentException($"{op}: reference {H(br.ObjectId)} is inside block '{owner.Name}', which '{to}' already contains; " +
+                                            "replacing it would make the block contain itself. Leave that reference out (handles).");
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (ObjectId id in br.AttributeCollection)
             {

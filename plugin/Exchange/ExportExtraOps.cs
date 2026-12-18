@@ -200,13 +200,42 @@ internal static class ExportExtraOps
         string path = NeedFullPath(p, "path", op, write: true);
         if (!exts.Any(e => SameName(Path.GetExtension(path), e)))
             throw new ArgumentException($"{op}: path must end in {string.Join(" or ", exts)}.");
-        if (path.Any(ch => ch == '"' || ch == ';' || char.IsControl(ch)))
-            throw new ArgumentException($"{op}: the path cannot contain quotes, semicolons or control characters (it is typed on the command line).");
+        CheckTypable(path, op, "it is typed on the command line");
         DocumentOps.CheckWritable(p, op, path);
         return path;
     }
 
-    private static object Queue(EditContext c, string op, string path, string script, object audit, string what)
+    /// <summary>A path that will be typed on the command line: no quote, semicolon or control character (each would end
+    /// the answer early or start another command). One check for every command-line script (exports, -XREF).</summary>
+    internal static void CheckTypable(string path, string op, string why)
+    {
+        if (path.Any(ch => ch == '"' || ch == ';' || char.IsControl(ch)))
+            throw new ArgumentException($"{op}: the path cannot contain quotes, semicolons or control characters ({why}).");
+    }
+
+    /// <summary>
+    /// Send a fixed script to the drawing's command line. It starts with two cancels: the script runs after the reply,
+    /// and if the user (or an earlier queued script) has a command open by then, its lines would otherwise be typed as
+    /// answers to that command's prompts.
+    /// </summary>
+    internal static void SendScript(Document doc, string script) => doc.SendStringToExecute("\x03\x03" + script, true, false, true);
+
+    /// <summary>Run 'done' once, when one of the commands named ('|'-separated) ends, is cancelled or fails.</summary>
+    internal static void WhenCommandEnds(Document doc, string command, Action done)
+    {
+        CommandEventHandler? ended = null, other = null;
+        void Done(CommandEventArgs e)
+        {
+            if (!command.Split('|').Any(n => string.Equals(e.GlobalCommandName, n, StringComparison.OrdinalIgnoreCase))) return;
+            doc.CommandEnded -= ended; doc.CommandCancelled -= other; doc.CommandFailed -= other;
+            try { done(); } catch { /* best effort, after the reply */ }
+        }
+        ended = (_, e) => Done(e);
+        other = (_, e) => Done(e);
+        doc.CommandEnded += ended; doc.CommandCancelled += other; doc.CommandFailed += other;
+    }
+
+    private static object Queue(EditContext c, string op, string command, string path, string script, object audit, string what)
     {
         var doc = c.Doc;
         string drawing = doc.Name;
@@ -214,9 +243,22 @@ internal static class ExportExtraOps
             throw new ArgumentException($"{op}: path is the open drawing itself; choose another file name.");
         c.AfterCommit.Add(() =>
         {
-            if (File.Exists(path)) File.Delete(path);
+            // The command must not find the file (it would ask whether to replace it), but deleting it here lost the
+            // user's previous export whenever the queued command then failed or was cancelled. It is moved aside and
+            // put back unless the command wrote a new file; if the command never starts, the copy stays next to it.
+            string? previous = null;
+            if (File.Exists(path))
+            {
+                previous = path + ".mcp-previous";
+                File.Move(path, previous, overwrite: true);
+                WhenCommandEnds(doc, command, () =>
+                {
+                    if (File.Exists(path) && new FileInfo(path).Length > 0) File.Delete(previous);
+                    else File.Move(previous, path, overwrite: true);
+                });
+            }
             Audit.Write(op, audit);
-            doc.SendStringToExecute(script, true, false, true);
+            SendScript(doc, script);
         });
         return new
         {
@@ -236,7 +278,7 @@ internal static class ExportExtraOps
         bool bind = BoolParam(p, "bind_xrefs") ?? true;
         // Export options prompt: B(ind) Y/N, then Enter for the file name prompt, then the name.
         string script = "_.-EXPORTTOAUTOCAD\n" + (bind ? "" : "_B\n_N\n") + "\n\"" + path + "\"\n";
-        return Queue(c, op, path, script, new { path, bind_xrefs = bind, drawing = c.Doc.Name },
+        return Queue(c, op, "-EXPORTTOAUTOCAD|EXPORTTOAUTOCAD", path, script, new { path, bind_xrefs = bind, drawing = c.Doc.Name },
                      "plain AutoCAD DWG (Civil 3D objects exploded)" + (bind ? ", xrefs bound" : ", xrefs left attached"));
     }
 
@@ -275,7 +317,7 @@ internal static class ExportExtraOps
         bool change = orig != "0";
         string script = (change ? "_.FILEDIA\n0\n" : "") + "_NWCOUT\n" + path + "\n" + (change ? "_.FILEDIA\n" + orig + "\n" : "");
         if (change) RestoreAfter(c, "NWCOUT", "FILEDIA", filedia);
-        return Queue(c, op, path, script, new { path, drawing = c.Doc.Name, release },
+        return Queue(c, op, "NWCOUT", path, script, new { path, drawing = c.Doc.Name, release },
                      "Navisworks cache (NWC) of the drawing" + (defined ? "" : " (exporter loads on first use)"));
     }
 
@@ -287,21 +329,8 @@ internal static class ExportExtraOps
     internal static void RestoreAfter(EditContext c, string command, string sysvar, object value)
     {
         var doc = c.Doc;
-        c.AfterCommit.Add(() =>
-        {
-            CommandEventHandler? ended = null, other = null;
-            void Done(CommandEventArgs e)
-            {
-                // command may list several names separated by '|' ("-XREF|XREF|XATTACH": the name reported can vary)
-                if (!command.Split('|').Any(n => string.Equals(e.GlobalCommandName, n, StringComparison.OrdinalIgnoreCase))) return;
-                doc.CommandEnded -= ended; doc.CommandCancelled -= other; doc.CommandFailed -= other;
-                // On a normal end this restores a moment before the script's own FILEDIA line, which then changes nothing.
-                Sysvars.Restore(sysvar, value);
-            }
-            ended = (_, e) => Done(e);
-            other = (_, e) => Done(e);
-            doc.CommandEnded += ended; doc.CommandCancelled += other; doc.CommandFailed += other;
-        });
+        // On a normal end this restores a moment before the script's own restore line, which then changes nothing.
+        c.AfterCommit.Add(() => WhenCommandEnds(doc, command, () => Sysvars.Restore(sysvar, value)));
     }
 
     /// <summary>The running AutoCAD release from ACADVER ("25.0s (LMS Tech)" is R25.0), as a number and as "R25.0".</summary>

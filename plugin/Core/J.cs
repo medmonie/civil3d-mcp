@@ -83,7 +83,11 @@ internal static class J
     {
         if (!TryGet(p, name, out var v)) return dflt;
         if (v.ValueKind != JsonValueKind.Number) throw new ArgumentException($"'{name}' must be a whole number (got {Kind(v)}).");
-        return v.TryGetInt32(out var n) ? Math.Clamp(n, min, max) : dflt;
+        // A fraction (2.5) or a number beyond int (1e10) used to fall back to the default without a word: "limit": 1e10
+        // returned 100 rows, not the most allowed. Fractions are refused; anything else is clamped like a whole number.
+        if (!v.TryGetDouble(out var d) || double.IsNaN(d) || d != Math.Floor(d))
+            throw new ArgumentException($"'{name}' must be a whole number.");
+        return d <= min ? min : d >= max ? max : (int)d;
     }
 
     /// <summary>

@@ -37,7 +37,7 @@ internal static class CommandOps
         c.AfterCommit.Add(() =>
         {
             Audit.Write("command_run", new { command = name, script = cmd.Script.Trim(), drawing = doc.Name });
-            doc.SendStringToExecute(cmd.Script, true, false, true);
+            ExportExtraOps.SendScript(doc, cmd.Script);
         });
         return new { command = name, what = cmd.What, queued = true,
                      note = "Runs on Civil 3D's command line after this batch commits (not part of the rollback); check its effect with a read." };

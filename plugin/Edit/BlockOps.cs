@@ -59,7 +59,9 @@ internal static class BlockOps
         if (!bt.Has(name)) throw new ArgumentException($"Block '{name}' is not defined in this drawing. Use list_blocks, or block_import.");
         var def = (BlockTableRecord)c.Tr.GetObject(bt[name], OpenMode.ForRead);
         if (def.IsLayout) throw new ArgumentException($"'{name}' is a layout, not a block.");
-        if (StrParam(p, "in_block") is string host && SameName(host, name)) throw new ArgumentException($"a block cannot be inserted into itself ('{name}').");
+        if (StrParam(p, "in_block") is string host &&
+            (SameName(host, name) || (bt.Has(host) && BlockEditOps.WouldNestItself(c.Tr, bt[host], def.ObjectId))))
+            throw new ArgumentException($"a block cannot be inserted into itself: '{name}' is '{host}' or already contains it.");
         double scale = DblParam(p, "scale") ?? 1.0;
         if (Math.Abs(scale) < 1e-12) throw new ArgumentException("scale cannot be zero.");
         var br = new BlockReference(at, def.ObjectId)

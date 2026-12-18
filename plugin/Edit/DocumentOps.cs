@@ -99,8 +99,7 @@ internal static class DocumentOps
     private static object XrefAttachByCommand(EditContext c, JsonElement p, string path, string name, bool overlay)
     {
         const string op = "xref_attach";
-        if (path.Any(ch => ch == '"' || ch == ';' || char.IsControl(ch)))
-            throw new ArgumentException($"{op}: the path cannot contain quotes, semicolons or control characters (a Civil 3D drawing is attached on the command line).");
+        ExportExtraOps.CheckTypable(path, op, "a Civil 3D drawing is attached on the command line");
         string stem = Path.GetFileNameWithoutExtension(path);
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
         if (bt.Has(stem)) throw new ArgumentException($"{op}: a block or xref named '{stem}' already exists (a Civil 3D drawing is attached under its file name).");
@@ -127,7 +126,7 @@ internal static class DocumentOps
         c.AfterCommit.Add(() =>
         {
             Audit.Write(op, new { path, name = stem, overlay, by = "-XREF" });
-            doc.SendStringToExecute(script, true, false, true);
+            ExportExtraOps.SendScript(doc, script);
         });
         return new
         {

@@ -2,6 +2,21 @@
 
 ## 0.31.0
 
+Audit of 0.31 (18 Dec 2026, docs in the project's AUDIT_0.31.md), fixed before release:
+
+- **Blocks cannot be made to contain themselves.** `block_replace` (with `from`, nested references included) and
+  `block_insert` with `in_block` refuse a change that would put a block inside itself directly or through nesting
+  (AutoCAD's INSERT refuses it; the API did not, and the drawing then hung or crashed on regen or save).
+- **Command-line scripts start with two cancels** (`nwc_export`, `autocad_export`, `xref_attach` of a Civil 3D drawing,
+  `command_run`): a command left open in Civil 3D is ended instead of receiving the script's lines as answers.
+- **An export no longer deletes the previous file first.** `nwc_export` / `autocad_export` move it to
+  `<name>.mcp-previous` and put it back unless the command wrote a new file; `etransmit` builds the zip under a
+  temporary name and replaces the old one in one step.
+- **stdout is the protocol stream only.** The server gives the MCP SDK its own stdin / stdout streams and points
+  `sys.stdout` at stderr while it serves, so a stray `print()` cannot split a JSON-RPC frame (reproduced before the fix).
+- `limit`-style whole numbers: a fraction is refused and a very large number is clamped (it silently meant the default).
+- `"target": null` on a read means no target (it was refused as a missing target).
+
 File exchange: the export and import formats asked for after the API review of export file types (research
 note docs/EXPORT_FORMATS_0.30.md). Every file is written through the API after the batch commits, with no dialog, so a dry
 run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the live suites and a type-check against the

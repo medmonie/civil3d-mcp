@@ -114,6 +114,10 @@ def _read_reply(sock: socket.socket, timeout: float, *, abandon_on_cancel: bool)
 def call(method: str, params: dict[str, Any] | None = None, timeout: float = READ_TIMEOUT) -> Any:
     _check_cancelled()
     params = dict(params or {})
+    if params.get("target", ...) is None:
+        # "target": null means "no target" to the plugin (J.Has treats null as absent); here it used to count as present
+        # and was refused with "A drawing target is required", which is wrong for a read.
+        del params["target"]
     target = drawing_target(params) if method in ("edit", "get_edit_status") or "target" in params else None
     if target is not None:
         params["target"] = target
