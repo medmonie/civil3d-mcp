@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.31.0
+
+File exchange: the export and import formats asked for after the API review of export file types (research
+note docs/EXPORT_FORMATS_0.30.md). Every file is written through the API after the batch commits, with no dialog, so a dry
+run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the live suites and a type-check against the
+2024 / 2025 / 2027 DLLs come next.
+
+- **`drawing_save`: older releases and a selection.** `version` writes DWG / DXF as 2013, 2010, 2007, 2004, 2000 (and
+  R12 for DXF) through `SaveAs` / `DxfOut`; `handles` (+ `base_point`) writes only those model-space objects to a new
+  DWG or DXF (`Database.Wblock(ids, basePoint)`, like WBLOCK); `precision` sets the DXF decimals. Older releases keep
+  Civil 3D objects as proxies (warned).
+- **`landxml_export`** (roadmap #11): LandXML 1.2 written by the plugin, because Civil 3D's Export to LandXML is a
+  dialog with no API or command-line form (so the command runner could not have unblocked it). TIN surfaces (points
+  and faces), alignments (lines, curves with centre and PI, clothoid spirals), their profiles (design profiles as
+  PVIs with parabolic / asymmetric / circular curves, surface profiles as station-elevation lists), gravity pipe
+  networks (structures with rim, sump and one invert per connected pipe, pipes with diameter, thickness, slope and
+  flow direction) and COGO points (all, or a point group). Units follow the drawing.
+- **`landxml_import`**: TIN surfaces (Civil 3D's `CreateFromLandXML`), alignments rebuilt from the file's geometry as
+  tangents through the PIs with free curves and spirals (the PI of a curve run is the intersection of its tangents),
+  their design profiles and COGO points. Compound curves, an alignment that starts or ends on a curve, surface
+  profiles and pipe networks are reported as warnings; the alignment's length is compared with the file's.
+- **CSV:** `table_export` writes an AutoCAD table to CSV (UTF-8 with BOM, merged cells written once); `draw_table`
+  takes `csv` (and `delimiter`) to draw a table from a CSV file.
+- **DWF:** `publish_dwf` publishes layouts into one multi-sheet DWF or DWFx (same Publish path as `publish_pdf`);
+  `underlay_attach` attaches a DWF / DWFx sheet as an underlay (`page` is the sheet name).
+- **`drawing_import`**: another DWG or DXF's model space copied into this drawing's model space as plain objects
+  (optionally moved and put on one layer). `block_import` still brings a file in as one block.
+- **Shapefile:** `shapefile_export` (points, polylines or polygons; by handles, layers or everything) and
+  `shapefile_import` (features to a layer, attributes as object data) through the Map 3D import / export API inside
+  Civil 3D. The Map API is reached by reflection, so the build needs no new DLL and a Civil 3D without Map 3D gets a
+  clear error. Both run after the commit; an import is undone with UNDO, not by the batch.
+- **`etransmit`**: the drawing as it is open, its xrefs (nested ones too), images, PDF / DWF / DGN underlays, SHX
+  fonts, plot style tables and plotter configurations in one .zip, every DWG re-pathed to the package's flat folder,
+  optionally saved as an older release, with a transmittal.txt listing files and missing references. Built through
+  the API (no `-ETRANSMIT` on the command line, so `command_run` still takes no client text). Data shortcut sources are
+  not packed (warned).
+
 ## 0.30.0
 
 Three patches from Noor Anter (T&I), reviewed and merged with changes.

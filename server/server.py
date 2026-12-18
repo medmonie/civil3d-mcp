@@ -95,7 +95,7 @@ def _reply(value: Any) -> Any:
 # Parameters that name a file or folder on this PC, in any action or edit operation.
 # tests/policy_test.py compares this with every NeedFullPath(...) name in the plugin sources.
 FILE_PARAMS = frozenset({"path", "file", "folder", "template", "manholes_csv", "outfalls_csv", "conduits_csv", "rename_csv",
-                         "import_csv", "export_csv", "categorization", "stylesheet"})
+                         "import_csv", "export_csv", "categorization", "stylesheet", "csv"})
 _remote = False   # set by --remote: the client is not on this PC (ChatGPT through the tunnel)
 
 
@@ -411,7 +411,7 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
 
 
 MIN_SDK = (1, 23)
-__version__ = "0.30.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
+__version__ = "0.31.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
 
 
 def _require_sdk() -> None:

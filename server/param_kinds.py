@@ -598,6 +598,8 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "at": "[x, y] or [x, y, z]",
         "color": "whole number -1 to 256 (default -1)",
         "column_width": "number above 0",
+        "csv": "full path of a file",
+        "delimiter": "text",
         "layer": "text",
         "layout": "text",
         "row_height": "number above 0",
@@ -642,11 +644,24 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "through": "[x, y] or [x, y, z]",
         "to": "[x, y] or [x, y, z]",
     },
+    "drawing_import": {
+        "dx": "number",
+        "dy": "number",
+        "dz": "number",
+        "layer": "name of an existing layer (default: the current layer)",
+        "limit": "whole number 0 to 5000 (default 200)",
+        "max_objects": "whole number 1 to 1000000 (default 200000)",
+        "path": "full path of a file",
+    },
     "drawing_save": {
+        "base_point": "[x, y] or [x, y, z]",
         "copy": "true or false",
         "format": "one of: dwg | dxf (default dwg)",
+        "handles": "list of text",
         "overwrite": "true or false",
         "path": "text",
+        "precision": "whole number 0 to 16 (default 16)",
+        "version": "text",
     },
     "dynamic_block_set": {
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
@@ -718,6 +733,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "linetype": "text",
         "linetype_scale": "number above 0",
         "plot_style": "text",
+    },
+    "etransmit": {
+        "include_fonts": "true or false",
+        "include_plot_files": "true or false",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+        "version": "text",
     },
     "feature_line_create": {
         "closed": "true or false",
@@ -950,6 +972,21 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "labels_place": {
         "labels": "list",
+    },
+    "landxml_export": {
+        "network_type": "one of: storm | sanitary | water | other (default other)",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+        "points": "text",
+        "profiles": "true or false",
+    },
+    "landxml_import": {
+        "label_set": "name of an existing alignment label set (default: 'Standard', else the first; see list_styles)",
+        "layer": "name of an existing layer (default: the current layer)",
+        "path": "full path of a file",
+        "points": "true or false",
+        "profiles": "true or false",
+        "style": "name of an existing alignment style (default: 'Standard', else the first; see list_styles)",
     },
     "layer_create": {
         "color": "whole number -1 to 256 (default -1)",
@@ -1530,6 +1567,10 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "property_set": {
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
     },
+    "publish_dwf": {
+        "layouts": "list of text",
+        "overwrite": "true or false",
+    },
     "publish_pdf": {
         "layouts": "list of text",
         "overwrite": "true or false",
@@ -1619,6 +1660,19 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "handles": "list of text",
         "line_style": "name of an existing general line label style or parcel line label style (default: 'Standard', else the first; see list_styles)",
         "ratio": "number",
+    },
+    "shapefile_export": {
+        "geometry": "one of: point | line | polygon",
+        "handles": "list of text",
+        "layers": "list of text",
+        "overwrite": "true or false",
+        "path": "full path of a file",
+    },
+    "shapefile_import": {
+        "layer": "text",
+        "object_data": "true or false",
+        "path": "full path of a file",
+        "table": "text",
     },
     "sheet_index_table": {
         "at": "[x, y] or [x, y, z]",
@@ -1857,6 +1911,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "layer": "text",
         "points": "list of points [[x, y] or [x, y, z], ...]",
         "surface": "name of an existing surface",
+    },
+    "table_export": {
+        "delimiter": "text",
+        "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
+        "include_title": "true or false",
+        "overwrite": "true or false",
+        "path": "full path of a file",
     },
     "table_set": {
         "cells": "list",

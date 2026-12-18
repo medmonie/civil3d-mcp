@@ -1,6 +1,6 @@
 # Civil 3D MCP bridge
 
-**Version 0.30.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
+**Version 0.31.0 · Autodesk Civil 3D 2024 / 2025 / 2027 · Windows**
 
 Lets Claude, ChatGPT, Gemini and other MCP clients read the open Civil 3D drawing and edit it after you grant permission in Civil 3D.
 It covers:
@@ -330,7 +330,7 @@ sheet: `layout_from_template` (your office template's layout with its title bloc
 
 ## 4. Features
 
-One tool, `civil3d(action, params)`: 94 read actions, 12 QA / help / import / compare / sheet actions, and 206 edit operations inside the
+One tool, `civil3d(action, params)`: 94 read actions, 12 QA / help / import / compare / sheet actions, and 214 edit operations inside the
 single `edit` action. Every parameter is listed in **[docs/ACTIONS.md](docs/ACTIONS.md)** and by `action="help"`.
 
 **Facts and actions, not design rules.** The MCP reads and changes the drawing; it does not judge a design. Reads return
@@ -364,8 +364,9 @@ by the AI client with your criteria, on top of this data.
 | Drawing (AutoCAD) | Lines, polylines (2D and 3D), points, circles, arcs, text, multiline text, hatches, dimensions (linear, rotated, radial, diametric, angular, arc length, ordinate), multileaders, tables, construction lines and rays, multilines, 2D solids |
 | Editing geometry (0.27) | Offset, explode, join, mirror (text kept readable), break, extend, polyline vertices (insert, remove, move, bulge, width), rectangular / polar / path arrays; draw order; hatch pattern, scale and angle; table cells, rows and columns |
 | Blocks | Insert blocks with attribute values (in model space or on a layout), define a block from entities, change attribute values, bring blocks in from another drawing, title blocks, dynamic block properties |
-| Drawing file and sheets | Layouts (create, delete, copy from a template with its title block and viewports), page setups, viewports (at a scale, from a window or a named view, twisted, locked, layers frozen per viewport), named views, save / save as / save a copy / export DXF, PDF of one layout, a multi-sheet PDF, or one PDF per layout; one PDF of layouts on different paper sizes (`publish_pdf`, 0.27); layer colour / linetype / lineweight / transparency overrides per viewport |
-| External references | Attach or overlay, reload, detach and bind xrefs; clip an xref or block (XCLIP); PDF and image underlays |
+| Drawing file and sheets | Layouts (create, delete, copy from a template with its title block and viewports), page setups, viewports (at a scale, from a window or a named view, twisted, locked, layers frozen per viewport), named views, save / save as / save a copy / export DXF, older DWG / DXF releases and a selection only (0.31), PDF of one layout, a multi-sheet PDF, or one PDF per layout; one PDF of layouts on different paper sizes (`publish_pdf`, 0.27); one multi-sheet DWF / DWFx (`publish_dwf`, 0.31); layer colour / linetype / lineweight / transparency overrides per viewport |
+| External references | Attach or overlay, reload, detach and bind xrefs; clip an xref or block (XCLIP); PDF, DWF / DWFx and image underlays |
+| File exchange (0.31) | LandXML 1.2 export (TIN surfaces, alignments with profiles, gravity pipe networks, COGO points) and import (surfaces, alignments, design profiles, points); AutoCAD table to CSV and table from CSV; another DWG / DXF into model space; ESRI shapefile export and import (Map 3D API); eTransmit-style .zip with xrefs, images, underlays, fonts and plot files, re-pathed |
 | AutoCAD styles and set-up | Text, dimension and multileader styles; linetypes; annotation scales; layer states; purge |
 | Terrain | COGO points (add, change, remove); import a point file (survey) into a point group; point groups with queries, custom queries and groups of groups (0.28); description keys; TIN surfaces from points, breaklines (from points or from feature lines), boundaries, point files, rebuild; enable, disable, reorder or remove definition operations (`surface_operations_set`, 0.28); elevation, slope and slope-arrow banding; waterdrop paths; volume surfaces with cut / fill; feature lines |
 | Alignments | Alignments from PIs with curves or from a polyline; edit an existing alignment's geometry by PI (move, curve radius / spirals, insert, delete, replace - `alignment_geometry_edit`, 0.27); offset alignments; superelevation slopes at critical stations; layout profiles from PVIs; surface profiles; profile views (with network parts), stacked profile views, per-view part / profile overrides and hatch areas (0.28); superelevation views (0.28); sample lines; section views, section view group plot style, label sets and layout update (0.28) |

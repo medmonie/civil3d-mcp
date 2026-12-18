@@ -357,10 +357,12 @@ internal static class CadOps
         string stem = Path.GetFileNameWithoutExtension(path);
         var nod = (DBDictionary)c.Tr.GetObject(c.Db.NamedObjectsDictionaryId, OpenMode.ForRead);
 
-        if (ext == ".pdf")
+        if (ext is ".pdf" or ".dwf" or ".dwfx")
         {
-            string page = TextOrNull(p, "page") ?? (Has(p, "page") ? Text(p.GetProperty("page")) : "1");
-            string key = UnderlayDefinition.GetDictionaryKey(typeof(PdfDefinition));
+            bool pdf = ext == ".pdf";
+            // PDF: a page number (default 1). DWF / DWFx: a sheet name as the DWF lists it (default "Model").
+            string page = TextOrNull(p, "page") ?? (Has(p, "page") ? Text(p.GetProperty("page")) : pdf ? "1" : "Model");
+            string key = UnderlayDefinition.GetDictionaryKey(pdf ? typeof(PdfDefinition) : typeof(DwfDefinition));
             ObjectId dictId;
             if (nod.Contains(key)) dictId = nod.GetAt(key);
             else
@@ -372,14 +374,24 @@ internal static class CadOps
             }
             var defs = (DBDictionary)c.Tr.GetObject(dictId, OpenMode.ForWrite);
             string defName = UniqueKey(defs, $"{stem} - {page}");
-            var def = new PdfDefinition { SourceFileName = path, ItemName = page };
+            UnderlayDefinition def = pdf ? new PdfDefinition { SourceFileName = path, ItemName = page }
+                                         : new DwfDefinition { SourceFileName = path, ItemName = page };
             var defId = defs.SetAt(defName, def);
             c.Tr.AddNewlyCreatedDBObject(def, true);
             try { def.Load(null); }
-            catch (Exception ex) { throw new ArgumentException($"underlay_attach: page '{page}' of {Path.GetFileName(path)} could not be loaded: {ex.Message}"); }
-            var r = new PdfReference { DefinitionId = defId, Position = at, Rotation = rotation, ScaleFactors = new Scale3d(DblParam(p, "scale") ?? 1.0) };
+            catch (Exception ex)
+            {
+                throw new ArgumentException(pdf
+                    ? $"underlay_attach: page '{page}' of {Path.GetFileName(path)} could not be loaded: {ex.Message}"
+                    : $"underlay_attach: sheet '{page}' of {Path.GetFileName(path)} could not be loaded ({ex.Message}); pass page as the sheet name shown in the DWF (a published sheet is usually '<drawing>-<layout>').");
+            }
+            UnderlayReference r = pdf ? new PdfReference() : new DwfReference();
+            r.DefinitionId = defId;
+            r.Position = at;
+            r.Rotation = rotation;
+            r.ScaleFactors = new Scale3d(DblParam(p, "scale") ?? 1.0);
             var id = c.Append(r, p);
-            return new { handle = H(id), kind = "pdf", definition = defName, page };
+            return new { handle = H(id), kind = pdf ? "pdf" : "dwf", definition = defName, page };
         }
         if (ImageExtensions.Contains(ext))
         {
@@ -402,7 +414,7 @@ internal static class CadOps
             img.AssociateRasterDef(def);
             return new { handle = H(id), kind = "image", definition = defName, width = R3(width), height = R3(height) };
         }
-        throw new ArgumentException($"underlay_attach: use a .pdf or an image ({string.Join(", ", ImageExtensions)}); DWG files go through xref_attach.");
+        throw new ArgumentException($"underlay_attach: use a .pdf, .dwf, .dwfx or an image ({string.Join(", ", ImageExtensions)}); DWG files go through xref_attach.");
     }
 
     private static string UniqueKey(DBDictionary dict, string name)

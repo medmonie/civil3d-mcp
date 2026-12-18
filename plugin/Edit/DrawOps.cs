@@ -264,8 +264,16 @@ internal static class DrawOps
         return new { handle = H(id) };
     }
 
+    /// <summary>A table from 'rows', or from a CSV file ('csv', 0.31: the import side of table_export).</summary>
     private static object DrawTable(EditContext c, JsonElement p)
     {
+        if (Has(p, "csv"))
+        {
+            if (Has(p, "rows")) throw new ArgumentException("draw_table: give rows or csv, not both.");
+            string path = NeedFullPath(p, "csv", "draw_table");
+            var rows = Csv.ReadFile(path, "draw_table", StrParam(p, "delimiter"), 2000);
+            return MakeTable(c, p, rows, StrParam(p, "title"));
+        }
         var data = NeedArr(p, "rows", 2000).Select((row, i) => row.ValueKind == JsonValueKind.Array
             ? row.EnumerateArray().Select(Text).ToList()
             : throw new ArgumentException($"draw_table: row {i + 1} must be a list of cell values.")).ToList();

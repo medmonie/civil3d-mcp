@@ -54,6 +54,11 @@ internal static class EditEngine
         GeometryOps.Register(Ops);
         ExtraOps.Register(Ops);
         ModelOps.Register(Ops);
+        // File exchange (0.31)
+        ExchangeOps.Register(Ops);
+        TransmitOps.Register(Ops);
+        MapExchangeOps.Register(Ops);
+        LandXmlOps.Register(Ops);
     }
 
     public static List<string> OperationNames => Ops.Keys.OrderBy(k => k).ToList();

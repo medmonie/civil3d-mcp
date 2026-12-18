@@ -68,48 +68,107 @@ internal static class DocumentOps
 
     // ---------------------------------------------------------------- save / export
 
+    /// <summary>The release names a client may give for 'version', and the DwgVersion each stands for. Looked up by
+    /// name at run time (Enum.Parse) so a member missing from one release's API is an error message, not a build break.
+    /// R12 is a DXF-only format.</summary>
+    internal static readonly (string Name, string Enum)[] Versions =
+    {
+        ("r12", "AC1009"), ("2000", "AC1015"), ("2004", "AC1800"), ("2007", "AC1021"), ("2010", "AC1024"),
+        ("2013", "AC1027"), ("2018", "AC1032"),
+    };
+
+    /// <summary>The 'version' parameter as a DwgVersion (Current when absent).</summary>
+    internal static DwgVersion VersionParam(JsonElement p, string op, bool dxf)
+    {
+        string? v = StrParam(p, "version");
+        if (v == null || SameName(v, "current")) return DwgVersion.Current;
+        var hit = Versions.FirstOrDefault(x => SameName(x.Name, v.Trim()));
+        if (hit.Name == null) throw new ArgumentException($"{op}: version must be one of current, {string.Join(", ", Versions.Select(x => x.Name))}.");
+        if (hit.Name == "r12" && !dxf) throw new ArgumentException($"{op}: R12 is available for DXF only.");
+        try { return (DwgVersion)Enum.Parse(typeof(DwgVersion), hit.Enum); }
+        catch (ArgumentException) { throw new ArgumentException($"{op}: this Civil 3D release cannot write version {hit.Name}."); }
+    }
+
     /// <summary>Verified live: Database.SaveAs to a new path renames the OPEN drawing (it is "Save As"), so a true
-    /// copy is written from a Wblock clone instead.</summary>
+    /// copy is written from a Wblock clone instead. 'handles' writes only those objects (Wblock of a selection) to a
+    /// new DWG / DXF; 'version' writes an older release (AutoCAD 2000 to 2018, R12 for DXF).</summary>
     private static object DrawingSave(EditContext c, JsonElement p)
     {
+        const string op = "drawing_save";
         string format = Choice(p, "format", "dwg", "dwg", "dxf");
         bool copy = BoolParam(p, "copy") ?? false;
-        string target = Has(p, "path") ? FullPath(p, "drawing_save", true, "." + format) : c.Doc.Name;
+        bool dxf = format == "dxf";
+        var version = VersionParam(p, op, dxf);
+        int precision = IntParam(p, "precision", 16, 0, 16);
+        bool selection = Has(p, "handles");
+        string target = Has(p, "path") ? FullPath(p, op, true, "." + format) : c.Doc.Name;
         bool inPlace = SameName(target, c.Doc.Name);
 
         string mode;
         if (inPlace)
         {
-            if (format != "dwg" || copy) throw new ArgumentException("drawing_save: give a different path for a copy or a DXF export.");
-            if (!c.Doc.IsNamedDrawing) throw new ArgumentException("drawing_save: this drawing has never been saved; give a path.");
+            if (dxf || copy || selection) throw new ArgumentException($"{op}: give a different path for a copy, a selection or a DXF export.");
+            if (version != DwgVersion.Current) throw new ArgumentException($"{op}: an older version is written as a copy; give a path (and copy: true, or format dxf).");
+            if (!c.Doc.IsNamedDrawing) throw new ArgumentException($"{op}: this drawing has never been saved; give a path.");
             mode = "save";
         }
         else
         {
-            CheckWritable(p, "drawing_save", target);
-            mode = format == "dxf" ? "dxf export" : copy ? "copy" : "save as";
+            CheckWritable(p, op, target);
+            mode = selection ? (dxf ? "dxf selection" : "dwg selection") : dxf ? "dxf export" : copy ? "copy" : "save as";
         }
+        if (!dxf && Has(p, "precision")) throw new ArgumentException($"{op}: precision applies to DXF only.");
+        if (version != DwgVersion.Current && version != DwgVersion.Newest)
+            c.Warn($"{op}: Civil 3D objects written in an older version are kept as proxy objects (shown, not editable) in that release.");
+
+        // A selection: model-space objects by handle, checked now so a wrong handle fails the batch before anything runs.
+        var ids = new ObjectIdCollection();
+        Point3d basePoint = OptPt(p, "base_point", op) ?? Point3d.Origin;
+        if (selection)
+        {
+            var ms = SymbolUtilityServices.GetBlockModelSpaceId(c.Db);
+            foreach (var h in StrList(p, "handles", 100000))
+            {
+                var id = IdFromHandle(c.Db, h);
+                if (id.IsErased) throw new ArgumentException($"{op}: object {h} is erased.");
+                if (c.Tr.GetObject(id, OpenMode.ForRead) is not Entity e) throw new ArgumentException($"{op}: {h} is not a drawing entity.");
+                if (e.OwnerId != ms) throw new ArgumentException($"{op}: {h} is not in model space; only model-space objects can be written as a selection.");
+                if (!ids.Contains(id)) ids.Add(id);
+            }
+        }
+        else if (Has(p, "base_point")) throw new ArgumentException($"{op}: base_point applies with handles only.");
 
         var db = c.Db;
         c.AfterCommit.Add(() =>
         {
             switch (mode)
             {
-                case "dxf export": db.DxfOut(target, 16, DwgVersion.Current); break;
+                case "dxf export": db.DxfOut(target, precision, version); break;
                 case "copy":
-                    using (var clone = db.Wblock()) clone.SaveAs(target, DwgVersion.Current);
+                    using (var clone = db.Wblock()) clone.SaveAs(target, version);
                     break;
-                default: db.SaveAs(target, true, DwgVersion.Current, db.SecurityParameters); break;
+                case "dwg selection":
+                case "dxf selection":
+                    using (var part = db.Wblock(ids, basePoint))
+                    {
+                        if (mode == "dxf selection") part.DxfOut(target, precision, version);
+                        else part.SaveAs(target, version);
+                    }
+                    break;
+                default: db.SaveAs(target, true, version, db.SecurityParameters); break;
             }
+            Audit.Write(op, new { mode, target, version = version.ToString(), objects = ids.Count });
         });
         return new
         {
-            queued = true, mode, target,
+            queued = true, mode, target, version = StrParam(p, "version") ?? "current",
+            objects = selection ? ids.Count : (int?)null,
             note = mode switch
             {
                 "save" => "The drawing is saved in place after the batch is committed.",
                 "save as" => "After the batch is committed the OPEN drawing is saved under this new name and continues as that file (like Save As).",
                 "copy" => "A copy is written after the batch is committed; the open drawing keeps its own name.",
+                "dwg selection" or "dxf selection" => "Only the given objects (with the layers, blocks and styles they use) are written after the batch is committed, like WBLOCK.",
                 _ => "A DXF is written after the batch is committed; the open drawing keeps its own name.",
             },
         };

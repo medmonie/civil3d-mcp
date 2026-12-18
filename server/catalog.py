@@ -513,8 +513,9 @@ EDIT_GROUPS: dict[str, Group] = {
                             "text?": "override text", "style?": "dimension style", **DRAW_ON}),
         "draw_leader": ("Draw a multileader: an arrow with a text note.",
                         {"arrow_at": XY, "text_at": XY, "text": "", "height?": "default: the multileader style", "style?": "multileader style", **DRAW_ON}),
-        "draw_table": ("Draw a table from rows of cell values.",
-                       {"at": "[x,y] top-left corner", "rows": "[[cell, ...], ...]", "title?": "merged title row", "text_height?": "default 2.5",
+        "draw_table": ("Draw a table from rows of cell values, or from a CSV file (csv).",
+                       {"at": "[x,y] top-left corner", "rows?": "[[cell, ...], ...]; or csv",
+                        "csv?": "full path of a .csv / .txt to read the rows from (up to 2000 rows)", "delimiter?": ", ; | or tab (default: guessed from the first line)", "title?": "merged title row", "text_height?": "default 2.5",
                         "row_height?": "", "column_width?": "", **DRAW_ON}),
         "draw_xline": ("Draw a construction line (infinite both ways) or a ray (one way).",
                        {"through": XY, "to?": "[x,y] second point", "angle_deg?": "instead of to", "ray?": "default false", **DRAW_ON}),
@@ -614,8 +615,13 @@ EDIT_GROUPS: dict[str, Group] = {
         "view_create": ("Save a model-space area as a named view (for viewports and plotting).",
                         {"name": "", "window": "[xmin, ymin, xmax, ymax]", "twist_deg?": "", "if_exists?": "error (default) | replace"}),
         "drawing_save": ("Save the drawing; runs after the batch is committed. No path: save in place. path: Save As (the open drawing "
-                         "continues under the new name). path + copy:true: write a copy and keep working in the original. format dxf: export.",
-                         {"path?": "full path", "copy?": "default false", "format?": "dwg (default) | dxf", "overwrite?": "default false"}),
+                         "continues under the new name). path + copy:true: write a copy and keep working in the original. format dxf: export. "
+                         "version: an older DWG / DXF release (as a copy, Save As or DXF). handles: write only those model-space objects "
+                         "(WBLOCK of a selection) to a new DWG or DXF.",
+                         {"path?": "full path", "copy?": "default false", "format?": "dwg (default) | dxf", "overwrite?": "default false",
+                          "version?": "current (default, 2018 format) | 2013 | 2010 | 2007 | 2004 | 2000 | r12 (DXF only); Civil 3D objects become proxies in older releases",
+                          "handles?": "model-space objects to write alone (with the layers, blocks and styles they use)",
+                          "base_point?": "[x,y,z] insertion base of a selection, default origin", "precision?": "DXF decimal places 0-16, default 16"}),
         "plot_pdf": ("Plot to PDF with 'DWG To PDF.pc3'; runs after the batch is committed. One layout (path + layout), several "
                      "layouts as one multi-sheet PDF (path + layouts), or one PDF per layout (folder + layouts). Model space is plotted "
                      "to its extents, fitted to the paper; a layout keeps its own page setup (paper, scale). One multi-sheet PDF needs the same paper and "
@@ -628,6 +634,10 @@ EDIT_GROUPS: dict[str, Group] = {
                         "Publish; each page uses its layout's own page setup. Runs after the batch is committed; the drawing must "
                         "have been saved once.",
                         {"path": "full path ending in .pdf", "layouts?": "list of layout names, or \"all\" (default)", "overwrite?": "default false"}),
+        "publish_dwf": ("Publish layouts into ONE multi-sheet DWF (.dwf, 'DWF6 ePlot.pc3') or DWFx (.dwfx, XPS compatible), with AutoCAD's "
+                        "Publish, no dialog; each sheet uses its layout's own page setup. Runs after the batch is committed; the drawing "
+                        "must have been saved once.",
+                        {"path": "full path ending in .dwf or .dwfx", "layouts?": "list of layout names, or \"all\" (default)", "overwrite?": "default false"}),
         "layer_viewport_set": ("Override layer properties in one layout viewport only (the VP columns of the Layer Manager): "
                                "colour, linetype, lineweight, transparency, plot style; or remove the overrides.",
                                {"viewport": "viewport handle (list_viewports)", "layers": "list of layer names", "color?": ACI,
@@ -645,9 +655,52 @@ EDIT_GROUPS: dict[str, Group] = {
         "xref_reload": ("Reload xrefs (all when names is omitted); runs after the commit.", {"names?": "xref names"}),
         "xref_detach": ("Detach xrefs; runs after the commit.", {"names": "xref names"}),
         "xref_bind": ("Bind xrefs into the drawing; runs after the commit.", {"names": "xref names", "insert?": "true: plain names (Insert); default Bind (xref$0$ prefixes)"}),
-        "underlay_attach": ("Attach a PDF page or an image (png, jpg, tif, bmp, gif) as an underlay.",
-                            {"path": "full path", "at?": "[x,y] lower-left, default origin", "page?": "PDF page, default 1",
+        "underlay_attach": ("Attach a PDF page, a DWF / DWFx sheet or an image (png, jpg, tif, bmp, gif) as an underlay.",
+                            {"path": "full path", "at?": "[x,y] lower-left, default origin",
+                             "page?": "PDF page (default 1), or DWF sheet name (default Model; a published sheet is '<drawing>-<layout>')",
                              "scale?": "PDF scale factor, default 1", "width?": "image width in drawing units", "rotation_deg?": "", **DRAW_ON}),
+    },
+    "File exchange (export and import)": {
+        "landxml_export": ("Write a LandXML 1.2 file (no dialog): TIN surfaces (points and faces), alignments (lines, curves, spirals) "
+                           "with their profiles, gravity pipe networks (structures with inverts, pipes) and COGO points. Written after "
+                           "the batch is committed. Units follow the drawing (meters or feet).",
+                           {"path": "full path ending in .xml", "surfaces?": "list of names, or \"all\"", "alignments?": "list of names, or \"all\"",
+                            "profiles?": "with the alignments' profiles (default true)", "pipe_networks?": "list of names, or \"all\"",
+                            "network_type?": "storm | sanitary | water | other (default)", "points?": "\"all\" or a point group name",
+                            "overwrite?": "default false"}),
+        "landxml_import": ("Read a LandXML file: TIN surfaces (as surface_create_from), alignments rebuilt as tangents through the PIs "
+                           "with free curves and spirals, their design profiles (PVIs and vertical curves) and COGO points. Compound "
+                           "curves, alignments that start or end on a curve and surface (EG) profiles are reported in warnings; pipe "
+                           "networks are not imported.",
+                           {"path": "full path of the .xml", "surfaces?": "list of names, or \"all\"", "alignments?": "list of names, or \"all\"",
+                            "profiles?": "with each alignment's ProfAlign profiles (default true)", "points?": "true: import the CgPoints",
+                            "layer?": "", "style?": "alignment style", "label_set?": "alignment label set"}),
+        "table_export": ("Write an AutoCAD table (draw_table, network_table, sheet_index_table) to CSV, UTF-8; runs after the batch is committed.",
+                         {"handle": "the table", "path": "full path ending in .csv or .txt", "delimiter?": ", (default) ; | or tab",
+                          "include_title?": "default true", "overwrite?": "default false"}),
+        "drawing_import": ("Copy the model space of another DWG or DXF into this drawing's model space as plain objects (not a block), "
+                           "with the layers, blocks and styles they use; existing layers and styles keep their settings. block_import brings a "
+                           "file in as one block instead.",
+                           {"path": "full path of a .dwg / .dwt / .dxf", "dx?": "move by", "dy?": "", "dz?": "",
+                            "layer?": "put every imported object on this layer", "max_objects?": "default 200000",
+                            "limit?": "handles listed in the receipt, default 200"}),
+        "shapefile_export": ("Write AutoCAD points, polylines or closed polylines (polygons) to an ESRI shapefile with the Map 3D exporter "
+                             "inside Civil 3D, no dialog; runs after the batch is committed. Civil 3D objects must be turned into "
+                             "polylines first (alignment_to_polyline, feature lines).",
+                             {"path": "full path ending in .shp", "geometry": "point | line | polygon (a shapefile holds one kind)",
+                              "handles?": "objects to export", "layers?": "or: layer names to export (default everything)",
+                              "overwrite?": "default false"}),
+        "shapefile_import": ("Read an ESRI shapefile with the Map 3D importer, no dialog: features become points / polylines on a layer "
+                             "and their attributes object data. Runs after the batch is committed and is not part of its rollback "
+                             "(UNDO in Civil 3D).",
+                             {"path": "full path of the .shp", "layer?": "default: the file name", "object_data?": "attributes as object data (default true)",
+                              "table?": "object data table name, default the file name"}),
+        "etransmit": ("Pack the drawing and everything it needs into one .zip, like eTransmit with one folder: the drawing as it is "
+                      "now, xrefs (nested too), images, PDF / DWF / DGN underlays, SHX fonts, plot style tables and plotters. "
+                      "References in every packed DWG are re-pathed to the package; transmittal.txt lists the files and anything "
+                      "missing. Runs after the batch is committed. Data shortcut sources are not packed.",
+                      {"path": "full path ending in .zip", "version?": "save the DWGs as an older release: 2018 | 2013 | 2010 | 2007 | 2004 | 2000",
+                       "include_fonts?": "default true", "include_plot_files?": "ctb / stb and pc3, default true", "overwrite?": "default false"}),
     },
     "AutoCAD styles and set-up": {
         "text_style_create": ("Create (or update) a text style.",

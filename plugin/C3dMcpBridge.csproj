@@ -92,6 +92,9 @@
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <!-- Compiler-only attributes (init, required, records, Index/Range, nullable) for .NET Framework. -->
     <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
+    <!-- etransmit writes a .zip (ZipFile lives in these two framework assemblies on .NET Framework). -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)'!=''">
