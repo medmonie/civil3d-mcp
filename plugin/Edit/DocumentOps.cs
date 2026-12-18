@@ -388,8 +388,7 @@ internal static class DocumentOps
     {
         if (PlotFactory.ProcessPlotState != ProcessPlotState.NotPlotting)
             throw new InvalidOperationException("Another plot is in progress.");
-        object oldBackground = CoreApp.GetSystemVariable("BACKGROUNDPLOT");
-        CoreApp.SetSystemVariable("BACKGROUNDPLOT", (short)0);   // plot in the foreground so the file exists when we return
+        object? oldBackground = Sysvars.Set("BACKGROUNDPLOT", (short)0);   // plot in the foreground so the file exists when we return
         var lm = LayoutManager.Current;
         string original = lm.CurrentLayout;
         try
@@ -422,7 +421,7 @@ internal static class DocumentOps
         finally
         {
             try { SheetOps.MakeCurrent(original); } catch { /* keep going */ }
-            try { CoreApp.SetSystemVariable("BACKGROUNDPLOT", oldBackground); } catch { /* keep going */ }
+            Sysvars.Restore("BACKGROUNDPLOT", oldBackground);
         }
     }
 }

@@ -62,8 +62,7 @@ internal static class PublishOps
     private static void Publish(string op, string dwg, List<string> layouts, string target, SheetType sheetType, string plotter)
     {
         if (PlotFactory.ProcessPlotState != ProcessPlotState.NotPlotting) throw new InvalidOperationException("Another plot or publish is in progress.");
-        object oldBackground = CoreApp.GetSystemVariable("BACKGROUNDPLOT");
-        CoreApp.SetSystemVariable("BACKGROUNDPLOT", (short)0);   // foreground: the PDF exists when this returns
+        object? oldBackground = Sysvars.Set("BACKGROUNDPLOT", (short)0);   // foreground: the PDF exists when this returns
         string work = Path.Combine(Path.GetTempPath(), "C3dMcpBridge");
         Directory.CreateDirectory(work);
         string dsdFile = Path.Combine(work, $"publish_{Guid.NewGuid():N}.dsd");
@@ -103,7 +102,7 @@ internal static class PublishOps
         finally
         {
             try { File.Delete(dsdFile); } catch { }
-            try { CoreApp.SetSystemVariable("BACKGROUNDPLOT", oldBackground); } catch { }
+            Sysvars.Restore("BACKGROUNDPLOT", oldBackground);
         }
     }
 }

@@ -83,8 +83,7 @@ internal static class ImageOps
     internal static (int W, int H) Plot(Document doc, Area area, string plotter, int width, string target)
     {
         if (PlotFactory.ProcessPlotState != ProcessPlotState.NotPlotting) throw new InvalidOperationException("Another plot is in progress.");
-        object oldBackground = CoreApp.GetSystemVariable("BACKGROUNDPLOT");
-        CoreApp.SetSystemVariable("BACKGROUNDPLOT", (short)0);
+        object? oldBackground = Sysvars.Set("BACKGROUNDPLOT", (short)0);
         var lm = LayoutManager.Current;
         string original = lm.CurrentLayout;
         var working = HostApplicationServices.WorkingDatabase;
@@ -142,7 +141,7 @@ internal static class ImageOps
         finally
         {
             try { SheetOps.MakeCurrent(original); } catch { /* keep going */ }
-            try { CoreApp.SetSystemVariable("BACKGROUNDPLOT", oldBackground); } catch { /* keep going */ }
+            Sysvars.Restore("BACKGROUNDPLOT", oldBackground);
             try { if (HostApplicationServices.WorkingDatabase != working) HostApplicationServices.WorkingDatabase = working; } catch { }
         }
     }

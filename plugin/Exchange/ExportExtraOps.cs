@@ -269,9 +269,38 @@ internal static class ExportExtraOps
         // cannot hold a space (a space would end the answer).
         if (path.Contains(' '))
             throw new ArgumentException($"{op}: the path cannot contain spaces (NWCOUT's command-line file name prompt ends at a space); use a folder without spaces.");
-        string script = "_.FILEDIA\n0\n_NWCOUT\n" + path + "\n_.FILEDIA\n" + Convert.ToString(filedia, Inv) + "\n";
+        // FILEDIA is in the default SYSVARMONITOR list: touch it only when it is not already 0, so a user who works with
+        // FILEDIA 0 sees no "System Variable Changed" notice.
+        string orig = Convert.ToString(filedia, Inv) ?? "1";
+        bool change = orig != "0";
+        string script = (change ? "_.FILEDIA\n0\n" : "") + "_NWCOUT\n" + path + "\n" + (change ? "_.FILEDIA\n" + orig + "\n" : "");
+        if (change) RestoreAfter(c, "NWCOUT", "FILEDIA", filedia);
         return Queue(c, op, path, script, new { path, drawing = c.Doc.Name, release },
                      "Navisworks cache (NWC) of the drawing" + (defined ? "" : " (exporter loads on first use)"));
+    }
+
+    /// <summary>
+    /// Safety net for a queued command that runs with a system variable changed: when that command ends, is cancelled or
+    /// fails, put the variable back if the script's own restore line did not run (a cancelled or failed command can
+    /// swallow the rest of the script). The handlers are added after the batch commits and remove themselves.
+    /// </summary>
+    private static void RestoreAfter(EditContext c, string command, string sysvar, object value)
+    {
+        var doc = c.Doc;
+        c.AfterCommit.Add(() =>
+        {
+            CommandEventHandler? ended = null, other = null;
+            void Done(CommandEventArgs e)
+            {
+                if (!string.Equals(e.GlobalCommandName, command, StringComparison.OrdinalIgnoreCase)) return;
+                doc.CommandEnded -= ended; doc.CommandCancelled -= other; doc.CommandFailed -= other;
+                // On a normal end this restores a moment before the script's own FILEDIA line, which then changes nothing.
+                Sysvars.Restore(sysvar, value);
+            }
+            ended = (_, e) => Done(e);
+            other = (_, e) => Done(e);
+            doc.CommandEnded += ended; doc.CommandCancelled += other; doc.CommandFailed += other;
+        });
     }
 
     /// <summary>The running AutoCAD release from ACADVER ("25.0s (LMS Tech)" is R25.0), as a number and as "R25.0".</summary>

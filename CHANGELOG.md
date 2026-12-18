@@ -65,6 +65,10 @@ run or a rolled-back batch writes nothing. Not yet run live in Civil 3D: the liv
   after the file, current space and layer; check with `list_xrefs`): through the API, Civil 3D ran the attach and then
   refused the batch's commit with eNotCurrentDatabase (live runs on 2027). Plain AutoCAD drawings attach through the
   API as before.
+- **Fewer "System Variable Changed" notices.** BACKGROUNDPLOT (`plot_pdf`, `publish`, `view_snapshot`, `plot_image`) and
+  FILEDIA (`nwc_export`) are in AutoCAD's default SYSVARMONITOR list; they are now changed only when their value differs
+  and put back only when changed. `nwc_export` also puts FILEDIA back when NWCOUT is cancelled or fails, where the rest
+  of the queued script may not run.
 
 ## 0.30.0
 
