@@ -111,9 +111,18 @@ internal static class DocumentOps
         var at = OptPt(p, "at", op) ?? Point3d.Origin;
         double scale = PositiveParam(p, "scale") ?? 1.0, rot = DblParam(p, "rotation_deg") ?? 0.0;
         string file = path.Contains(' ') ? "\"" + path + "\"" : path;
-        string script = "_.-XREF\n" + (overlay ? "_O\n" : "_A\n") + file + "\n"
+        // With FILEDIA 1, -XREF Attach opens the Select Reference File dialog instead of reading the path (live run 7), so
+        // FILEDIA is 0 for the command and put back after it (also when the attach is cancelled or fails).
+        object filedia = 1;
+        try { filedia = CoreApp.GetSystemVariable("FILEDIA"); } catch { }
+        string orig = Convert.ToString(filedia, inv) ?? "1";
+        bool change = orig != "0";
+        string script = (change ? "_.FILEDIA\n0\n" : "")
+                      + "_.-XREF\n" + (overlay ? "_O\n" : "_A\n") + file + "\n"
                       + $"{at.X.ToString("R", inv)},{at.Y.ToString("R", inv)},{at.Z.ToString("R", inv)}\n"
-                      + $"{scale.ToString("R", inv)}\n{scale.ToString("R", inv)}\n{rot.ToString("R", inv)}\n";
+                      + $"{scale.ToString("R", inv)}\n{scale.ToString("R", inv)}\n{rot.ToString("R", inv)}\n"
+                      + (change ? "_.FILEDIA\n" + orig + "\n" : "");
+        if (change) ExportExtraOps.RestoreAfter(c, "-XREF|XREF|XATTACH", "FILEDIA", filedia);
         var doc = c.Doc;
         c.AfterCommit.Add(() =>
         {

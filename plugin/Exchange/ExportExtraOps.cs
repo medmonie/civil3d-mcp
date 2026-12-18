@@ -284,7 +284,7 @@ internal static class ExportExtraOps
     /// fails, put the variable back if the script's own restore line did not run (a cancelled or failed command can
     /// swallow the rest of the script). The handlers are added after the batch commits and remove themselves.
     /// </summary>
-    private static void RestoreAfter(EditContext c, string command, string sysvar, object value)
+    internal static void RestoreAfter(EditContext c, string command, string sysvar, object value)
     {
         var doc = c.Doc;
         c.AfterCommit.Add(() =>
@@ -292,7 +292,8 @@ internal static class ExportExtraOps
             CommandEventHandler? ended = null, other = null;
             void Done(CommandEventArgs e)
             {
-                if (!string.Equals(e.GlobalCommandName, command, StringComparison.OrdinalIgnoreCase)) return;
+                // command may list several names separated by '|' ("-XREF|XREF|XATTACH": the name reported can vary)
+                if (!command.Split('|').Any(n => string.Equals(e.GlobalCommandName, n, StringComparison.OrdinalIgnoreCase))) return;
                 doc.CommandEnded -= ended; doc.CommandCancelled -= other; doc.CommandFailed -= other;
                 // On a normal end this restores a moment before the script's own FILEDIA line, which then changes nothing.
                 Sysvars.Restore(sysvar, value);
