@@ -58,7 +58,12 @@ internal static class DocumentOps
         var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
         if (bt.Has(name)) throw new ArgumentException($"A block or xref named '{name}' already exists.");
         bool overlay = BoolParam(p, "overlay") ?? false;
-        var xrefId = overlay ? c.Db.OverlayXref(path, name) : c.Db.AttachXref(path, name);
+        // Attaching reads the xref into a side database; Civil 3D can leave that as the working database, and the batch's
+        // commit then fails with eNotCurrentDatabase (live run 3 of 0.31). The drawing is made working before and after.
+        if (HostApplicationServices.WorkingDatabase != c.Db) HostApplicationServices.WorkingDatabase = c.Db;
+        ObjectId xrefId;
+        try { xrefId = overlay ? c.Db.OverlayXref(path, name) : c.Db.AttachXref(path, name); }
+        finally { if (HostApplicationServices.WorkingDatabase != c.Db) HostApplicationServices.WorkingDatabase = c.Db; }
         if (xrefId.IsNull) throw new InvalidOperationException("Civil 3D could not attach the file.");
         var br = new BlockReference(OptPt(p, "at", "xref_attach") ?? Point3d.Origin, xrefId);
         if (DblParam(p, "rotation_deg") is double rot) br.Rotation = Rad(rot);

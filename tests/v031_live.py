@@ -150,6 +150,10 @@ def dwg_dxf():
     out = edit("drawing_import of the DXF selection, moved", [
         {"op": "drawing_import", "path": p("sel2010.dxf"), "dx": 1000, "layer": f"SHP {tag}"}])
     check("drawing_import brought 2 objects", result(out).get("objects") == 2, str(result(out))[:300])
+    # xref_attach before any Map 3D / Publish step, to tell an xref problem from a working-database leak (live run 3)
+    out = edit("xref_attach early (no Map step before)", [{"op": "xref_attach", "path": p("copy2013.dwg"), "name": f"XE {tag}", "at": [ox + 9000, oy]}])
+    if out.get("applied"):
+        edit("xref_detach early", [{"op": "xref_detach", "names": [f"XE {tag}"]}], must=False)
 
 
 # ---------------------------------------------------------------- LandXML

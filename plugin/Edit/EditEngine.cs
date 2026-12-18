@@ -159,6 +159,17 @@ internal static class EditEngine
                         {
                             try
                             {
+                                // xref_attach (live run 3, after a Map 3D import) failed here with eNotCurrentDatabase: an
+                                // operation can leave a side database (the xref's) as the working database. Put the drawing's
+                                // back and say so, so a repeat is visible in the receipt.
+                                var working = HostApplicationServices.WorkingDatabase;
+                                if (working != doc.Database)
+                                {
+                                    string other = "another database";
+                                    try { other = string.IsNullOrEmpty(working?.Filename) ? other : Path.GetFileName(working!.Filename); } catch { }
+                                    ctx.Warnings.Add($"before commit the working database was {other}; put back to the drawing");
+                                    HostApplicationServices.WorkingDatabase = doc.Database;
+                                }
                                 tr.TransactionManager.QueueForGraphicsFlush();
                                 tr.Commit();
                             }
