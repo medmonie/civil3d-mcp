@@ -121,6 +121,10 @@ internal static class EditEngine
         using (LockForEdit(doc))
         {
             target.RequireActive();
+            // An earlier batch's after-commit work (Map 3D import, Publish) can leave another database as the working
+            // database once it has returned; xref_attach then failed with eNotCurrentDatabase (live run 2 of 0.31).
+            try { if (HostApplicationServices.WorkingDatabase != doc.Database) HostApplicationServices.WorkingDatabase = doc.Database; }
+            catch { /* the commit will say what is wrong */ }
             try
             {
                 using (var tr = doc.Database.TransactionManager.StartTransaction())

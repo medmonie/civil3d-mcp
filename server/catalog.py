@@ -724,7 +724,7 @@ EDIT_GROUPS: dict[str, Group] = {
                            {"surface": "name", "path": "full path ending in .tif, .xyz, .txt, .csv, .stl or .obj",
                             "grid_spacing?": "DEM cell size in drawing units (required for .tif)",
                             "elevation?": "DEM cell value: sample (default, at the grid point) | average",
-                            "null_elevation?": "DEM value for cells outside the surface", "coordinate_system?": "DEM only, used when the drawing has none",
+                            "null_elevation?": "DEM value for cells outside the surface", "coordinate_system?": "DEM only: required when the drawing has no coordinate system (a code from list_coordinate_systems); ignored when it has one",
                             "origin?": "[x, y, z] subtracted from every point (STL default: lower-left of the surface)",
                             "delimiter?": "XYZ: space (default) | , | ; | tab (.csv defaults to ,)",
                             "max_triangles?": "default 2000000", "overwrite?": "default false"}),

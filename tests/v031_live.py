@@ -262,7 +262,7 @@ def wait_file(path, seconds=90):
 
 def round2():
     out = edit("surface_export dem, xyz, stl, obj", [
-        {"op": "surface_export", "surface": EG, "path": p("eg.tif"), "grid_spacing": 5},
+        {"op": "surface_export", "surface": EG, "path": p("eg.tif"), "grid_spacing": 5, "coordinate_system": "UTM84-36N"},
         {"op": "surface_export", "surface": EG, "path": p("eg.xyz")},
         {"op": "surface_export", "surface": EG, "path": p("eg.stl")},
         {"op": "surface_export", "surface": EG, "path": p("eg.obj")}])

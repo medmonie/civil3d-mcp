@@ -48,7 +48,12 @@ internal static class ExportExtraOps
             double spacing = DblParam(p, "grid_spacing") ?? throw new ArgumentException($"{op}: a DEM needs grid_spacing (drawing units, e.g. 1.0).");
             if (!(spacing > 0)) throw new ArgumentException($"{op}: grid_spacing must be greater than 0.");
             string elevation = Choice(p, "elevation", "sample", "sample", "average");
-            string cs = StrParam(p, "coordinate_system") ?? "";
+            // ExportToDEM refuses an empty code (live run 2): the drawing's own system, else the one given, else refused.
+            string own = GeoRead.Code(c.Civ.Settings.DrawingSettings.UnitZoneSettings);
+            string cs = own.Length > 0 ? own : (StrParam(p, "coordinate_system") ?? "").Trim();
+            if (cs.Length == 0)
+                throw new ArgumentException($"{op}: the drawing has no coordinate system, and a DEM needs one: pass coordinate_system "
+                                            + "(a code from list_coordinate_systems, e.g. UTM84-36N), or set it first with coordinate_system_set.");
             double? nullZ = DblParam(p, "null_elevation");
             var db = c.Db; var sid = s.ObjectId; string sname = s.Name;
             c.AfterCommit.Add(() =>
@@ -65,7 +70,7 @@ internal static class ExportExtraOps
             });
             return new
             {
-                queued = true, path, surface = sname, format = "dem (GeoTIFF)", grid_spacing = spacing, elevation,
+                queued = true, path, surface = sname, format = "dem (GeoTIFF)", grid_spacing = spacing, elevation, coordinate_system = cs,
                 note = "Written after the batch is committed. The drawing's coordinate system is used when it has one (coordinate_system only fills in when it has none).",
             };
         }
