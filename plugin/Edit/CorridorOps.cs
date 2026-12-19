@@ -147,6 +147,20 @@ internal static class CorridorOps
 
     private static object CorridorRebuild(EditContext c, JsonElement p)
     {
+        if (BoolParam(p, "all") == true)
+        {
+            if (Has(p, "name")) throw new ArgumentException("corridor_rebuild: give name or all: true, not both.");
+            // CorridorCollection.RebuildAll: every corridor in one call, in Civil 3D's own dependency order.
+            c.Civ.CorridorCollection.RebuildAll();
+            var names = new List<string>();
+            foreach (ObjectId id in c.Civ.CorridorCollection)
+            {
+                var cor = (CivilDb.Corridor)c.Tr.GetObject(id, OpenMode.ForWrite);
+                RebuildCorridorSurfaces(c, cor);
+                names.Add(cor.Name);
+            }
+            return new { corridors = names, rebuilt = names.Count };
+        }
         var corridor = FindCorridor(c.Civ, c.Tr, NeedStr(p, "name"), OpenMode.ForWrite);
         corridor.Rebuild();
         RebuildCorridorSurfaces(c, corridor);

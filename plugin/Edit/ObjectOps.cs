@@ -49,19 +49,44 @@ internal static class ObjectOps
         return new { layer = name, created = true };
     }
 
+    /// <summary>One layer (name, can be renamed), or several (names: names and wildcards such as "C-*"), same properties.</summary>
     private static object LayerSet(EditContext c, JsonElement p)
     {
+        if (Has(p, "names"))
+        {
+            if (Has(p, "name") || Has(p, "new_name")) throw new ArgumentException("layer_set: with names give neither name nor new_name (rename one layer at a time).");
+            var patterns = StrList(p, "names", 2000);
+            var lt = (LayerTable)c.Tr.GetObject(c.Db.LayerTableId, OpenMode.ForRead);
+            var hits = new List<LayerTableRecord>();
+            var unmatched = new List<string>();
+            foreach (var pat in patterns)
+            {
+                var rx = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(pat).Replace("\\*", ".*").Replace("\\?", ".") + "$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int before = hits.Count;
+                foreach (ObjectId id in lt)
+                {
+                    var l = (LayerTableRecord)c.Tr.GetObject(id, OpenMode.ForRead);
+                    if (l.IsDependent || !rx.IsMatch(l.Name) || hits.Any(h => h.ObjectId == id)) continue;
+                    hits.Add(l);
+                }
+                if (hits.Count == before && !hits.Any(h => rx.IsMatch(h.Name))) unmatched.Add(pat);
+            }
+            if (hits.Count == 0) throw new ArgumentException($"layer_set: no layer matches {string.Join(", ", patterns)} (xref layers are left out).");
+            foreach (var l in hits) { l.UpgradeOpen(); ApplyLayerProps(c, l, p); }
+            return new { layers = hits.Count, names = hits.Select(l => l.Name).Take(500).ToList(), unmatched = unmatched.Count > 0 ? unmatched : null };
+        }
         string name = NeedStr(p, "name");
-        var l = (LayerTableRecord)c.Tr.GetObject(LayerId(c.Db, c.Tr, name), OpenMode.ForWrite);
-        if (l.IsDependent) throw new InvalidOperationException($"Layer '{name}' belongs to an xref and cannot be changed here.");
-        ApplyLayerProps(c, l, p);
+        var one = (LayerTableRecord)c.Tr.GetObject(LayerId(c.Db, c.Tr, name), OpenMode.ForWrite);
+        if (one.IsDependent) throw new InvalidOperationException($"Layer '{name}' belongs to an xref and cannot be changed here.");
+        ApplyLayerProps(c, one, p);
         if (StrParam(p, "new_name") is string newName)
         {
             if (name == "0") throw new ArgumentException("Layer 0 cannot be renamed.");
             CheckSymbolName(newName, "layer");
-            l.Name = newName;
+            one.Name = newName;
         }
-        return new { layer = l.Name, updated = true };
+        return new { layer = one.Name, updated = true };
     }
 
     // ---------------------------------------------------------------- any entity
@@ -182,10 +207,28 @@ internal static class ObjectOps
         _ => FindPressureNetwork(c.Civ, c.Tr, name, OpenMode.ForWrite),
     };
 
+    /// <summary>One Civil 3D object (name), or several of one kind (names) with the same description / style / layer.</summary>
     private static object ObjectSet(EditContext c, JsonElement p)
     {
         string kind = Choice(p, "kind", "", "alignment", "profile", "surface", "corridor", "assembly", "pipe_network", "pressure_network");
-        var e = FindCivil(c, p, kind, NeedStr(p, "name"));
+        if (Has(p, "names"))
+        {
+            if (Has(p, "name") || Has(p, "new_name")) throw new ArgumentException("object_set: with names give neither name nor new_name (rename one object at a time).");
+            var results = new List<object>();
+            foreach (var n in StrList(p, "names", 2000).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var (nm, h, ch) = ObjectSetOne(c, p, kind, n);
+                results.Add(new { name = nm, handle = h, changed = ch });
+            }
+            return new { kind, objects = results.Count, results };
+        }
+        var (name, handle, changed) = ObjectSetOne(c, p, kind, NeedStr(p, "name"));
+        return new { kind, name, handle, changed };
+    }
+
+    private static (string name, string handle, List<string> changed) ObjectSetOne(EditContext c, JsonElement p, string kind, string name)
+    {
+        var e = FindCivil(c, p, kind, name);
         var changed = new List<string>();
         if (StrParam(p, "description") is string d) { e.Description = d; changed.Add("description"); }
         if (StrParam(p, "style") is string s)
@@ -199,6 +242,6 @@ internal static class ObjectOps
         if (StrParam(p, "layer") is string) { e.LayerId = c.Layer(p); changed.Add("layer"); }
         if (StrParam(p, "new_name") is { Length: > 0 } newName) { e.Name = newName; changed.Add("name"); }
         if (changed.Count == 0) throw new ArgumentException("object_set: give new_name, description, style and/or layer.");
-        return new { kind, name = e.Name, handle = H(e.ObjectId), changed };
+        return (e.Name, H(e.ObjectId), changed);
     }
 }

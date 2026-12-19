@@ -144,7 +144,9 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "type": "text: a AssemblyType value (default UndividedCrownedRoad)",
     },
     "attribute_set": {
+        "block": "text",
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
+        "handles": "list of text",
     },
     "autocad_export": {
         "bind_xrefs": "true or false",
@@ -226,7 +228,34 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "z": "number",
     },
     "cogo_points_add": {
+        "label_style": "text",
+        "layer": "text",
+        "point_group": "text",
         "points": "list",
+        "style": "text",
+    },
+    "cogo_points_edit": {
+        "all": "true or false",
+        "apply_description_keys": "true or false",
+        "clear_label_overrides": "true or false",
+        "description_format": "text",
+        "elevation": "number",
+        "elevation_from_surface": "text",
+        "elevation_offset": "number",
+        "label_pinned": "true or false",
+        "label_rotation_deg": "number",
+        "label_style": "text",
+        "label_visible": "true or false",
+        "layer": "name of an existing layer (default: the current layer)",
+        "locked": "true or false",
+        "marker_rotation_deg": "number",
+        "point_group": "text",
+        "raw_description": "text",
+        "reset_labels": "one of: all | location | rotation (default all)",
+        "scale_xy": "number above 0",
+        "scale_z": "number above 0",
+        "style": "text",
+        "tooltips": "true or false",
     },
     "cogo_points_remove": {
         "numbers": "list",
@@ -286,6 +315,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "point_group": "text",
     },
     "corridor_rebuild": {
+        "all": "true or false",
         "name": "name of an existing corridor",
     },
     "corridor_region_edit": {
@@ -390,14 +420,29 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "type_name": "text",
     },
     "description_key_create": {
+        "apply_drawing_scale": "true or false",
         "apply_to_points": "true or false",
         "code": "text",
+        "fixed_label_rotation_deg": "number",
+        "fixed_marker_rotation_deg": "number",
+        "fixed_scale": "number above 0",
         "format": "text",
         "if_exists": "one of: error | replace (default error)",
         "key_set": "text",
         "label_style": "text",
         "layer": "text",
         "point_style": "text",
+        "rotation_direction": "one of: clockwise | counterclockwise (default counterclockwise)",
+        "scale_xy": "true or false",
+        "scale_z": "true or false",
+    },
+    "description_key_delete": {
+        "code": "text",
+        "codes": "list of text",
+        "key_set": "text",
+    },
+    "description_key_order": {
+        "order": "list of text",
     },
     "diagnose_save": {
         "filer": "text",
@@ -940,6 +985,8 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "surface": "name of an existing surface",
     },
     "get_surface_volume": {
+        "datum": "number",
+        "polygon": "list of points [[x, y] or [x, y, z], ...]",
         "surface_name": "name of an existing surface",
     },
     "get_user_property_values": {
@@ -1055,6 +1102,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "frozen": "true or false",
         "locked": "true or false",
         "name": "name of an existing layer (default: the current layer)",
+        "names": "list of text",
         "new_name": "text",
         "on": "true or false",
         "plot": "true or false",
@@ -1103,7 +1151,12 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "limit": "whole number 1 to 5000 (default 200)",
     },
     "list_cogo_points": {
+        "description": "text",
+        "fields": "one of: basic | full (default basic)",
         "limit": "whole number 1 to 5000 (default 200)",
+        "numbers": "list",
+        "point_group": "text",
+        "window": "list of numbers",
     },
     "list_coordinate_systems": {
         "contains": "text",
@@ -1202,6 +1255,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "text_height": "number above 0",
         "text_style": "text",
     },
+    "network_cover_check": {
+        "limit": "whole number 1 to 5000 (default 500)",
+        "max_cover": "number",
+        "min_cover": "number",
+        "network": "name of an existing gravity pipe network",
+        "pipes": "list of text",
+    },
     "network_hgl": {
         "network": "name of an existing gravity pipe network",
     },
@@ -1251,6 +1311,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "kind": "one of: alignment | profile | surface | corridor | assembly | pipe_network | pressure_network",
         "layer": "name of an existing layer (default: the current layer)",
         "name": "text",
+        "names": "list of text",
         "new_name": "text",
         "style": "text",
     },
@@ -1286,6 +1347,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "parts_move": {
         "network": "text",
         "to_network": "name of an existing gravity pipe network",
+    },
+    "parts_set": {
+        "apply_rules": "true or false",
+        "description": "text",
+        "network": "name of an existing gravity pipe network",
+        "reference_alignment": "text",
+        "reference_surface": "text",
     },
     "parts_to_section_views": {
         "alignment": "name of an existing alignment",
@@ -1411,6 +1479,14 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "point_groups": "list of text",
         "point_style": "text",
     },
+    "point_group_set": {
+        "description": "text",
+        "group": "text",
+        "label_style": "text",
+        "new_name": "text",
+        "point_style": "text",
+        "udp_classification": "text",
+    },
     "points_export": {
         "format": "text",
         "overwrite": "true or false",
@@ -1421,6 +1497,14 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "format": "text",
         "path": "full path of a file",
         "point_group": "text",
+    },
+    "points_renumber": {
+        "all": "true or false",
+        "offset": "number",
+        "on_conflict": "one of: error | next (default error)",
+        "point_group": "text",
+        "start": "number",
+        "step": "number",
     },
     "polyline_edit": {
         "closed": "true or false",
@@ -1675,6 +1759,7 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "interval": "number",
         "line": "list of points [[x, y] or [x, y, z], ...]",
         "points": "list of points [[x, y] or [x, y, z], ...]",
+        "slope": "true or false",
         "surface": "text",
     },
     "section_labels_add": {
@@ -1978,6 +2063,8 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "raise": "number",
         "raise_by": "number",
         "raise_inside": "list of points [[x, y] or [x, y, z], ...]",
+        "set_elevation": "number",
+        "set_inside": "list of points [[x, y] or [x, y, z], ...]",
         "surface": "name of an existing TIN surface",
         "tolerance": "number",
     },

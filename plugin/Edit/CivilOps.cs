@@ -227,6 +227,7 @@ internal static class CivilOps
             key.ApplyLabelStyleId = true;
         }
         if (StrParam(p, "layer") is string layer) { key.LayerId = LayerId(c.Db, c.Tr, layer); key.ApplyLayerId = true; }
+        PointOps.ApplyKeyParameters(p, key);
         int applied = 0;
         if (BoolParam(p, "apply_to_points") == true)
             foreach (ObjectId g in c.Civ.PointGroups)

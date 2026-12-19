@@ -127,8 +127,15 @@ READ_GROUPS: dict[str, Group] = {
         "get_surface_operations": ("A surface's definition history in build order: kind (AddPoints, AddBreaklines, "
                                    "SwapEdge, ...) and whether each is enabled.", {"surface": ""}),
         "get_surface_elevation": ("Elevation of a TIN surface at (x, y).", {"surface_name": "", "x": "easting", "y": "northing"}),
-        "get_surface_volume": ("Cut, fill and net volume of a TIN volume surface.", {"surface_name": ""}),
-        "list_cogo_points": ("COGO points: number, name, easting, northing, elevation, description.", {"limit?": "default 200"}),
+        "get_surface_volume": ("Cut, fill and net volume of a TIN volume surface; with polygon, the volumes inside that polygon only "
+                               "(of a volume surface, or of any surface against a datum elevation).",
+                               {"surface_name": "", "polygon?": "[[x,y], ...] closed area (3 or more vertices)",
+                                "datum?": "elevation to measure a non-volume surface against"}),
+        "list_cogo_points": ("COGO points: number, name, easting, northing, elevation, description; filtered by numbers, point group, "
+                             "raw description or window. fields: full adds full description, layer, styles (own and in effect), lock, "
+                             "marker / label rotation, label visible / pinned, grid easting / northing, latitude / longitude, primary group, survey flag.",
+                             {"numbers?": "[number or \"1-100\" range, ...]", "point_group?": "", "description?": "raw description, wildcards * ?",
+                              "window?": "[xmin, ymin, xmax, ymax]", "fields?": "basic (default) | full", "limit?": "default 200"}),
         "get_feature_line": ("One feature line's vertices (PI and elevation points) with plan distance, elevation, grade in/out (%) "
                              "and curve radius, plus min/max elevation and grade.", {"handle?": "", "feature_line?": "name"}),
         "list_feature_lines": ("Feature lines: length, min/max elevation, points.", {"limit?": "default 200"}),
@@ -136,7 +143,8 @@ READ_GROUPS: dict[str, Group] = {
         "list_point_groups": ("Point groups: description, point count, query, style overrides.", {}),
         "sample_surface": ("Surface elevations in one call: at a list of points, or along a polyline / line (the surface's own "
                            "breakpoints, or every 'interval').",
-                           {"surface": "", "points?": "[[x,y], ...] up to 20000", "handle?": "polyline, line or arc to sample along",
+                           {"surface": "", "points?": "[[x,y], ...] up to 20000", "slope?": "with points: also slope (%) and direction at each point",
+                           "handle?": "polyline, line or arc to sample along",
                             "line?": "[[x1,y1],[x2,y2]] to sample along", "interval?": "m along the line; default: surface breakpoints"}),
         "list_user_properties": ("User-defined property classifications of COGO points or parcels, with each property's type and default.",
                                  {"kind?": "point (default) | parcel"}),
@@ -251,6 +259,10 @@ READ_GROUPS: dict[str, Group] = {
                             "for given handles, or every tagged object of model space filtered by source / source_id.",
                             {"handles?": "[handle, ...]", "source?": "text contained in the source", "source_id?": "exact element ID",
                              "limit?": "default 500"}),
+        "network_cover_check": ("Gravity pipes whose cover to their reference surface is below min_cover or above max_cover, as Civil "
+                                "3D measures it, with the points and amounts.",
+                                {"network": "", "min_cover?": "drawing units", "max_cover?": "drawing units", "pipes?": "[name or handle, ...] default all",
+                                 "limit?": "default 500"}),
         "network_trace": ("The chain of pipes and structures between two parts of a gravity network (shortest path), with "
                           "each pipe's length, slope and flow direction and each structure's rim and sump. connected: false "
                           "when no path exists.",
@@ -461,7 +473,8 @@ PVIS = ("[[station, elevation], ...] or [{station, elevation, curve?: parabola|c
 EDIT_GROUPS: dict[str, Group] = {
     "Layers and existing objects": {
         "layer_create": ("Create a layer.", {"name": "", **LAYER_PROPS, "if_exists?": "'skip' to accept an existing layer"}),
-        "layer_set": ("Change a layer.", {"name": "", "new_name?": "", **LAYER_PROPS}),
+        "layer_set": ("Change a layer, or several with names (wildcards * ?; xref layers are left out).",
+                      {"name?": "the layer to change (an existing layer)", "names?": "[name or pattern, ...] instead of name", "new_name?": "one layer only", **LAYER_PROPS}),
         "entity_set": ("Set the layer, colour, linetype, lineweight, linetype scale, transparency or plot style of objects.",
                        {"handles": "list", "layer?": "", "color?": ACI + ", bylayer or byblock",
                         "linetype?": "e.g. DASHED, CENTER (loaded from acadiso.lin if needed), bylayer, byblock",
@@ -495,8 +508,9 @@ EDIT_GROUPS: dict[str, Group] = {
                                     "all?": "every label of the group", "visible?": "", "location?": "[x,y] one label only",
                                     "rotation_deg?": "", "flipped?": "", "reversed?": "", "pinned?": "",
                                     "texts?": "[{component, text ('' removes the override)}]", "reset?": "all | location | properties"}),
-        "object_set": ("Rename / describe / restyle / re-layer a Civil 3D object.",
-                       {"kind": "alignment | profile | surface | corridor | assembly | pipe_network | pressure_network", "name": "",
+        "object_set": ("Rename / describe / restyle / re-layer a Civil 3D object, or describe / restyle / re-layer several of one kind (names).",
+                       {"kind": "alignment | profile | surface | corridor | assembly | pipe_network | pressure_network", "name?": "",
+                        "names?": "[name, ...] instead of name (no new_name)",
                         "alignment?": "required when kind is profile", "new_name?": "", "description?": "", "style?": "", "layer?": ""}),
     },
     "Drawing (AutoCAD)": {
@@ -583,8 +597,10 @@ EDIT_GROUPS: dict[str, Group] = {
                          {"name": "", "handles": "list", "base": "[x,y] insertion base point",
                           "replace_originals?": "erase them and insert the block in their place",
                           "if_exists?": "error (default) | replace"}),
-        "attribute_set": ("Change attribute values of a block reference, and / or the look of its attributes (this reference only).",
-                          {"handle": "", "attributes?": "{TAG: value, ...}",
+        "attribute_set": ("Change attribute values of block references, and / or the look of their attributes (those references only): "
+                          "one (handle), several (handles) or every reference of a block in model space and on layouts (block). With "
+                          "several, a reference without a tag is skipped and listed.",
+                          {"handle?": "", "handles?": "[handle, ...]", "block?": "block name: all its references", "attributes?": "{TAG: value, ...}",
                            "properties?": "{TAG: {at?: [x,y], height?, rotation_deg?, width_factor?, invisible?, layer?, color?}, ...}"}),
         "block_edit": ("Edit an existing block definition: rename, base point, description, units, explodable, uniform scale, and "
                        "its attribute definitions (add, edit, rename, remove); every reference is then synced like ATTSYNC "
@@ -787,7 +803,35 @@ EDIT_GROUPS: dict[str, Group] = {
                    "list_only?": "report what is unused without removing it"}),
     },
     "Terrain": {
-        "cogo_points_add": ("Add COGO points.", {"points": "[{x, y, z?, description?, name?}, ...]"}),
+        "cogo_points_add": ("Add COGO points (next free numbers unless number is given), optionally with a style, label style, layer "
+                            "and into a point group's include list (group created if missing).",
+                            {"points": "[{x, y, z?, description?, name?, number?}, ...]", "style?": "point style", "label_style?": "point label style",
+                             "layer?": "", "point_group?": ""}),
+        "cogo_points_edit": ("Change many COGO points in one operation (Civil 3D's collection setters): elevation (value, offset or from a "
+                             "surface), raw description, description format, style, label style, layer, marker / label rotation, scale, "
+                             "lock, tooltips, label visible / pinned, re-apply description keys, reset labels or clear label overrides. "
+                             "Points: numbers, point_group and / or all. notChanged lists points Civil 3D could not change (e.g. outside the surface).",
+                             {"numbers?": "[number or \"1-100\" range, ...]", "point_group?": "", "all?": "",
+                              "elevation?": "", "elevation_offset?": "added to each elevation", "elevation_from_surface?": "surface name",
+                              "raw_description?": "", "description_format?": "e.g. $*", "style?": "point style", "label_style?": "point label style",
+                              "layer?": "", "marker_rotation_deg?": "", "label_rotation_deg?": "", "scale_xy?": "", "scale_z?": "",
+                              "locked?": "", "tooltips?": "", "label_visible?": "", "label_pinned?": "",
+                              "apply_description_keys?": "", "reset_labels?": "all | location | rotation", "clear_label_overrides?": ""}),
+        "points_renumber": ("Renumber COGO points by an offset, sequentially from a start number, or by an explicit map. Swaps and shifts "
+                            "inside the selection work; a number held by a point outside it is refused unless on_conflict: next.",
+                            {"offset?": "whole number added to each (with numbers / point_group / all)", "start?": "first new number (with a selection)",
+                             "step?": "with start, default 1", "map?": "{\"old\": new, ...}",
+                             "numbers?": "[number or \"1-100\" range, ...] the points to renumber", "point_group?": "", "all?": "",
+                             "on_conflict?": "error (default) | next (the point takes the next free number)"}),
+        "point_group_set": ("Change a point group: name, description, UDP classification, elevation / raw description overrides "
+                            "(false turns one off), point / label style overrides ('' turns one off).",
+                            {"group": "", "new_name?": "", "description?": "", "udp_classification?": "all | none | classification name",
+                             "elevation_override?": "fixed elevation, or false", "raw_description_override?": "fixed text, or false",
+                             "point_style?": "", "label_style?": ""}),
+        "description_key_delete": ("Remove description keys from a key set.",
+                                   {"code?": "", "codes?": "[code, ...]", "key_set?": "default 'Default'"}),
+        "description_key_order": ("Set the order Civil 3D searches description key sets in (first match wins); sets not named follow.",
+                                  {"order": "[key set name, ...]"}),
         "cogo_point_set": ("Change one COGO point.", {"number": "", "x?": "", "y?": "", "z?": "", "description?": "", "name?": ""}),
         "cogo_points_remove": ("Remove COGO points.", {"numbers": "list of point numbers"}),
         "surface_create": ("Create a TIN surface, optionally from points.",
@@ -842,6 +886,11 @@ EDIT_GROUPS: dict[str, Group] = {
                                    "style, label style and layer it applies.",
                                    {"code": "", "key_set?": "default 'Default'", "format?": "full description, default $*",
                                     "point_style?": "", "label_style?": "", "layer?": "", "apply_to_points?": "re-apply keys to all points",
+                                    "scale_parameter?": "description parameter number that scales the marker", "fixed_scale?": "",
+                                    "apply_drawing_scale?": "", "scale_xy?": "apply the scale in XY", "scale_z?": "apply the scale in Z",
+                                    "marker_rotation_parameter?": "parameter number", "fixed_marker_rotation_deg?": "",
+                                    "label_rotation_parameter?": "parameter number", "fixed_label_rotation_deg?": "",
+                                    "rotation_direction?": "clockwise | counterclockwise",
                                     "if_exists?": "error (default) | replace"}),
         "surface_analysis_set": ("Elevation, slope or slope-arrow banding of a surface: ranges with colours (or 'count' equal "
                                  "ranges), and optionally turn that display on in a surface style and give it to the surface.",
@@ -1007,7 +1056,8 @@ EDIT_GROUPS: dict[str, Group] = {
                             {"name": "", "alignment": "", "profile": "design profile", "assembly": "", "start_station?": "", "end_station?": "",
                              "baseline?": "name, default BL-1", "region?": "name, default RG-1"}),
         "corridor_surface_add": ("Add a corridor surface built from link codes.", {"corridor": "", "name": "", "link_codes?": "default ['Top']"}),
-        "corridor_rebuild": ("Rebuild a corridor.", {"name": ""}),
+        "corridor_rebuild": ("Rebuild a corridor, or with all: true every corridor in one call (Civil 3D's RebuildAll).",
+                             {"name?": "", "all?": ""}),
         "corridor_baseline_add": ("Add a baseline (alignment + profile) to a corridor, with a first region when an assembly is given.",
                                   {"corridor": "", "alignment": "", "profile": "", "name?": "default BL-n", "assembly?": "",
                                    "region?": "default RG-1", "start_station?": "", "end_station?": "", "rebuild?": "default true"}),
@@ -1182,13 +1232,15 @@ EDIT_GROUPS: dict[str, Group] = {
                          {"handle": "", "properties": "{name: value, ...}"}),
         "surface_tin_edit": ("Edit a TIN surface's triangulation (each change is a surface edit in Civil 3D's definition; the surface "
                              "is rebuilt). Points are matched to the nearest TIN vertex within 'tolerance'; edges are picked by a point "
-                             "on them. Order: add vertices, set elevations, move, add lines, swap, delete lines, delete vertices, raise. All "
-                             "deleted lines (and all deleted vertices) go in one surface operation.",
+                             "on them. Order: add vertices, set elevations, move, add lines, swap, delete lines, delete vertices, raise, set inside. "
+                             "Added vertices, deleted lines, deleted vertices and elevations set to one value each go in one surface operation.",
                              {"surface": "", "add_vertices?": "[[x,y,z], ...]", "set_elevations?": "[[x,y,new z], ...]",
                               "move_vertices?": "[[x,y,new x,new y], ...]", "add_lines?": "[[x1,y1,x2,y2], ...] between vertices",
                               "swap_edges?": "[[x,y] on the edge, ...]", "delete_lines?": "[[x,y] on the edge, ...]",
                               "delete_vertices?": "[[x,y], ...]", "raise?": "m, whole surface",
-                              "raise_inside?": "[[x,y], ...] polygon", "raise_by?": "m, with raise_inside", "tolerance?": "default 0.05 m"}),
+                              "raise_inside?": "[[x,y], ...] polygon", "raise_by?": "m, with raise_inside",
+                              "set_inside?": "[[x,y], ...] polygon: every vertex inside gets set_elevation", "set_elevation?": "with set_inside",
+                              "tolerance?": "default 0.05 m"}),
         "surface_simplify": ("Reduce a TIN surface's points (point removal or edge contraction) by a percentage and / or a maximum "
                              "elevation change, over the whole surface or a polygon.",
                              {"surface": "", "method?": "point_removal (default) | edge_contraction", "percent?": "of points to remove, 0-100",
@@ -1315,6 +1367,10 @@ EDIT_GROUPS: dict[str, Group] = {
                              "sump - resize junction structures to those levels (same part family; the levels are then pinned: automatic rim and sump control off). Returns rim / sump before and after.",
                              {"structure?": PART, "structures?": "[name or handle, ...]", "rim?": "m (with sump: levels mode)",
                               "sump?": "m", "network?": ""}),
+        "parts_set": ("Change many parts of a gravity network at once: reference surface, reference alignment, description, and "
+                      "re-apply the parts list design rules (after the new references). pipes / structures: \"all\" or a list; neither: every part.",
+                      {"network": "", "pipes?": "\"all\" or [name or handle, ...]", "structures?": "\"all\" or [name or handle, ...]",
+                       "reference_surface?": "", "reference_alignment?": "", "description?": "", "apply_rules?": ""}),
         "pipe_flow_direction": ("Set how a gravity pipe's flow direction is decided.",
                                 {"pipe?": PART, "pipes?": "[name or handle, ...]",
                                  "method": "start_to_end | end_to_start | by_slope | bidirectional", "network?": ""}),

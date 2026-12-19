@@ -104,12 +104,9 @@ internal static class DataOps
 
     private static CivilDb.CogoPoint Point(EditContext c, uint number, string what)
     {
-        foreach (ObjectId id in c.Civ.CogoPoints)
-        {
-            var pt = (CivilDb.CogoPoint)c.Tr.GetObject(id, OpenMode.ForRead);
-            if (pt.PointNumber == number) { pt.UpgradeOpen(); return pt; }
-        }
-        throw new ArgumentException($"{what}: no COGO point number {number}.");
+        // GetPointByPointNumber, not a scan of every point: udp_set may name thousands of points in a drawing of tens of thousands.
+        if (!c.Civ.CogoPoints.Contains(number)) throw new ArgumentException($"{what}: no COGO point number {number}.");
+        return (CivilDb.CogoPoint)c.Tr.GetObject(c.Civ.CogoPoints.GetPointByPointNumber(number), OpenMode.ForWrite);
     }
 
     /// <summary>Write a user-defined property value on COGO points or parcels: one value for all, or one per item.</summary>

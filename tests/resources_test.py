@@ -68,8 +68,8 @@ everything = {**catalog.READ_ACTIONS, **catalog.LOCAL_ACTIONS, **catalog.EDIT_OP
 stray = [f"{entry}.{key}" for entry, row in catalog.PARAM_NOTES.items() for key in row
          if entry not in everything or key not in {k.rstrip("?") for k in everything[entry][1]}]
 check("PARAM_NOTES names existing parameters only", not stray, ", ".join(stray))
-check("a required layer or style has no default in its description",
-      catalog.help_data("layer_set")["layer_set"]["params"]["name"] == "name of an existing layer")
+check("a layer that must exist has no default in its description",
+      "default" not in catalog.help_data("layer_set")["layer_set"]["params"]["name?"])
 check("an accessor's kind fills an empty description",
       catalog.help_data("layer_create")["layer_create"]["params"]["frozen?"] == "true or false")
 check("a look-up names what must exist",

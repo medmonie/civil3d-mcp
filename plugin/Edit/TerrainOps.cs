@@ -27,17 +27,69 @@ internal static class TerrainOps
     private static object CogoPointsAdd(EditContext c, JsonElement p)
     {
         var specs = NeedArr(p, "points", 20000);
+        // Optional for every point: style, label style, layer; and a point group whose include list takes the new numbers.
+        ObjectId style = StrParam(p, "style") is { Length: > 0 } st ? Styles.Id(c.Civ.Styles.PointStyles, st, "point style") : ObjectId.Null;
+        ObjectId label = StrParam(p, "label_style") is { Length: > 0 } ls
+            ? Styles.Id(c.Civ.Styles.LabelStyles.PointLabelStyles.LabelStyles, ls, "point label style") : ObjectId.Null;
+        ObjectId layer = StrParam(p, "layer") is { Length: > 0 } ly ? LayerId(c.Db, c.Tr, ly) : ObjectId.Null;
+        string? group = StrParam(p, "point_group");
+        var wanted = new HashSet<uint>();
+        for (int i = 0; i < specs.Count; i++)
+            if (Has(specs[i], "number"))
+            {
+                uint n = PointNumber(specs[i].GetProperty("number"));
+                if (!wanted.Add(n)) throw new ArgumentException($"cogo_points_add: number {n} is given twice.");
+                if (c.Civ.CogoPoints.Contains(n)) throw new ArgumentException($"cogo_points_add: point number {n} exists (points_renumber, or leave number out for the next free one).");
+            }
         var numbers = new List<uint>();
         for (int i = 0; i < specs.Count; i++)
         {
             var s = specs[i];
             var at = CheckedPoint(NeedDbl(s, "x"), NeedDbl(s, "y"), DblParam(s, "z") ?? 0.0, $"point {i + 1}");
             var id = c.Civ.CogoPoints.Add(at, StrParam(s, "description") ?? "", true);
+            if (Has(s, "number")) c.Civ.CogoPoints.SetPointNumber(id, PointNumber(s.GetProperty("number")));
             var cp = (CivilDb.CogoPoint)c.Tr.GetObject(id, OpenMode.ForWrite);
             if (StrParam(s, "name") is { Length: > 0 } name) cp.PointName = name;
+            if (!style.IsNull) cp.StyleId = style;
+            if (!label.IsNull) cp.LabelStyleId = label;
+            if (!layer.IsNull) cp.LayerId = layer;
             numbers.Add(cp.PointNumber);
         }
-        return new { added = numbers.Count, firstNumber = numbers.First(), lastNumber = numbers.Last() };
+        string? groupNote = null;
+        if (group is { Length: > 0 }) groupNote = AddToGroup(c, group, numbers);
+        return new { added = numbers.Count, firstNumber = numbers.First(), lastNumber = numbers.Last(),
+                     numbers = numbers.Count <= 500 ? numbers : null, pointGroup = groupNote };
+    }
+
+    /// <summary>
+    /// Adds point numbers to a point group's include-numbers list (the group is created when missing). A group
+    /// defined by a custom query is refused: its query decides its points.
+    /// </summary>
+    internal static string AddToGroup(EditContext c, string name, List<uint> numbers)
+    {
+        var g = PointOps.TryGroup(c, name, OpenMode.ForWrite);
+        bool created = false;
+        if (g == null) { g = (CivilDb.PointGroup)c.Tr.GetObject(c.Civ.PointGroups.Add(name), OpenMode.ForWrite); created = true; }
+        var q = g.GetQuery() as CivilDb.StandardPointGroupQuery
+                ?? throw new ArgumentException($"cogo_points_add: point group '{g.Name}' uses a custom query; add the points to it by changing the query (point_group_create).");
+        var list = string.Join(",", Ranges(numbers));
+        q.IncludeNumbers = string.IsNullOrWhiteSpace(q.IncludeNumbers) ? list : q.IncludeNumbers + "," + list;
+        g.SetQuery(q);
+        g.Update();
+        return created ? $"{g.Name} (created)" : g.Name;
+    }
+
+    /// <summary>1,2,3,7 -> "1-3", "7".</summary>
+    private static IEnumerable<string> Ranges(IEnumerable<uint> numbers)
+    {
+        var s = numbers.Distinct().OrderBy(n => n).ToList();
+        for (int i = 0; i < s.Count;)
+        {
+            int j = i;
+            while (j + 1 < s.Count && s[j + 1] == s[j] + 1) j++;
+            yield return i == j ? s[i].ToString() : $"{s[i]}-{s[j]}";
+            i = j + 1;
+        }
     }
 
     private static object CogoPointSet(EditContext c, JsonElement p)

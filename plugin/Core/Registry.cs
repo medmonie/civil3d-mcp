@@ -83,6 +83,7 @@ internal static class Registry
         Read("list_pressure_part_sizes", PressureRead.ListPressurePartSizes);
         // styles and meta
         Read("get_part_data", DataRead.GetPartData);
+        Read("network_cover_check", NetworkCheckRead.NetworkCoverCheck);
         Read("list_user_properties", DataRead.ListUserProperties);
         Read("get_user_property_values", DataRead.GetUserPropertyValues);
         Read("get_sections", DataRead.GetSections);

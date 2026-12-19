@@ -313,6 +313,24 @@ internal static class DataRead
         if (Has(p, "points"))
         {
             var pts = PtList(p, "points", "sample_surface", 1, 20000);
+            if (BoolParam(p, "slope") == true)
+            {
+                // Surface.FindSlopeAtXY (rise / run of the triangle under the point) and FindDirectionAtXY (downhill
+                // direction, an angle in radians from the X axis, counter-clockwise).
+                var withSlope = pts.Select(pt =>
+                {
+                    var z = Elev(tin, pt.X, pt.Y);
+                    double? sl = null, dir = null;
+                    if (z != null)
+                    {
+                        try { sl = Math.Round(tin.FindSlopeAtXY(pt.X, pt.Y) * 100.0, 3); } catch { }
+                        try { dir = Deg(tin.FindDirectionAtXY(pt.X, pt.Y)); } catch { }
+                    }
+                    return new { x = R3(pt.X), y = R3(pt.Y), elevation = z is double v ? R3(v) : (double?)null, slopePercent = sl, directionDeg = dir };
+                }).ToList();
+                return new { surface = tin.Name, count = withSlope.Count, outside = withSlope.Count(r => r.elevation == null), points = withSlope,
+                             note = "slopePercent and directionDeg as Civil 3D reports them (FindSlopeAtXY, FindDirectionAtXY; direction converted from radians)." };
+            }
             var rows = pts.Select(pt => { var z = Elev(tin, pt.X, pt.Y); return new { x = R3(pt.X), y = R3(pt.Y), elevation = z is double v ? R3(v) : (double?)null }; }).ToList();
             return new { surface = tin.Name, count = rows.Count, outside = rows.Count(r => r.elevation == null), points = rows };
         }

@@ -136,10 +136,13 @@ internal static class BlockOps
         return new { block = name, redefined, entities = ents.Count, insertedHandle = inserted, sync };
     }
 
+    /// <summary>
+    /// Attribute values / looks on one block reference (handle), several (handles), or every reference of a block in
+    /// model space and on every layout (block). With several references, a reference without one of the tags is
+    /// skipped and listed instead of stopping the edit.
+    /// </summary>
     private static object AttributeSet(EditContext c, JsonElement p)
     {
-        string handle = NeedStr(p, "handle");
-        var br = c.OpenByHandle<BlockReference>(p, "a block reference");
         var values = AttributeValues(p);
         var props = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         if (Has(p, "properties"))
@@ -149,6 +152,51 @@ internal static class BlockOps
             foreach (var kv in pr.EnumerateObject()) props[kv.Name] = kv.Value;
         }
         if (values.Count == 0 && props.Count == 0) throw new ArgumentException("attribute_set: give attributes {TAG: value} and / or properties {TAG: {...}}.");
+        int ways = new[] { Has(p, "handle"), Has(p, "handles"), Has(p, "block") }.Count(b => b);
+        if (ways != 1) throw new ArgumentException("attribute_set: give one of handle, handles or block.");
+        if (Has(p, "handle"))
+        {
+            string handle = NeedStr(p, "handle");
+            var br = c.OpenByHandle<BlockReference>(p, "a block reference");
+            var (changed, styled, missing) = AttributeSetOne(c, br, values, props);
+            if (missing.Count > 0) throw new ArgumentException($"attribute_set: block reference {handle} has no attribute(s): {string.Join(", ", missing)}.");
+            return new { handle, changed, restyled = styled };
+        }
+        var refs = new List<BlockReference>();
+        if (Has(p, "handles"))
+            foreach (var h in StrList(p, "handles", 5000))
+                refs.Add(c.Tr.GetObject(IdFromHandle(c.Db, h), OpenMode.ForWrite) as BlockReference
+                         ?? throw new ArgumentException($"attribute_set: {h} is not a block reference."));
+        else
+        {
+            string block = NeedStr(p, "block");
+            var bt = (BlockTable)c.Tr.GetObject(c.Db.BlockTableId, OpenMode.ForRead);
+            if (!bt.Has(block)) throw new ArgumentException($"attribute_set: no block '{block}' in this drawing (list_blocks).");
+            var def = (BlockTableRecord)c.Tr.GetObject(bt[block], OpenMode.ForRead);
+            var owners = new HashSet<ObjectId> { ModelSpace(c.Db, c.Tr).ObjectId };
+            foreach (var lay in PaperLayouts(c.Db, c.Tr)) owners.Add(lay.BlockTableRecordId);
+            var ids = def.GetBlockReferenceIds(true, false).Cast<ObjectId>().ToList();
+            if (def.IsDynamicBlock)
+                foreach (ObjectId anon in def.GetAnonymousBlockIds())
+                    ids.AddRange(((BlockTableRecord)c.Tr.GetObject(anon, OpenMode.ForRead)).GetBlockReferenceIds(true, false).Cast<ObjectId>());
+            foreach (var id in ids.Distinct())
+                if (c.Tr.GetObject(id, OpenMode.ForRead) is BlockReference br && owners.Contains(br.OwnerId)) { br.UpgradeOpen(); refs.Add(br); }
+            if (refs.Count == 0) throw new ArgumentException($"attribute_set: block '{block}' has no references in model space or on a layout.");
+        }
+        var rows = new List<object>();
+        var skipped = new List<object>();
+        foreach (var br in refs)
+        {
+            var (changed, styled, missing) = AttributeSetOne(c, br, values, props);
+            if (missing.Count > 0) skipped.Add(new { handle = H(br.ObjectId), missingTags = missing });
+            if (rows.Count < 500) rows.Add(new { handle = H(br.ObjectId), changed, restyled = styled });
+        }
+        return new { references = refs.Count, skipped = skipped.Count > 0 ? skipped : null, results = rows };
+    }
+
+    private static (List<string> changed, List<string> styled, List<string> missing) AttributeSetOne(
+        EditContext c, BlockReference br, Dictionary<string, string> values, Dictionary<string, JsonElement> props)
+    {
         var changed = new List<string>();
         var styled = new List<string>();
         foreach (ObjectId id in br.AttributeCollection)
@@ -174,8 +222,7 @@ internal static class BlockOps
             }
         }
         var missing = values.Keys.Concat(props.Keys).Except(changed.Concat(styled), StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (missing.Count > 0) throw new ArgumentException($"attribute_set: block reference {handle} has no attribute(s): {string.Join(", ", missing)}.");
-        return new { handle, changed, restyled = styled };
+        return (changed, styled, missing);
     }
 
     // ---------------------------------------------------------------- blocks from other drawings

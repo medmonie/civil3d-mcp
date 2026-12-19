@@ -423,7 +423,7 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
 
 
 MIN_SDK = (1, 23)
-__version__ = "0.31.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
+__version__ = "0.32.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
 
 
 def _require_sdk() -> None:

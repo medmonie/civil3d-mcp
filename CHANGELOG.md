@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.32.0
+
+COGO points in bulk and the first finds of the 0.31 API scan (all members checked in the 2024, 2025 and 2027 DLLs):
+
+- **`cogo_points_edit`**: one set of values for many points (numbers / ranges, a point group, or all) through
+  CogoPointCollection's collection setters: elevation (value, offset, or from a surface), raw description, description
+  format, style, label style, marker / label rotation, scale, lock, tooltips; per point in the same transaction: layer,
+  label visible / pinned, re-apply description keys, reset labels, clear label overrides. Points Civil 3D could not
+  change (outside the surface, locked) are listed.
+- **`points_renumber`**: by offset, start / step or an explicit map; shifts and swaps inside the selection work
+  (through free numbers above the highest); a number held outside the selection is refused, or `on_conflict: next`.
+- **`cogo_points_add`**: explicit `number`, `style`, `label_style`, `layer`, and `point_group` (its include list
+  takes the new numbers; created if missing).
+- **`list_cogo_points`**: filters `numbers`, `point_group`, `description` (wildcards), `window`; `fields: full`
+  (full description, layer, styles own / in effect, lock, rotations, label state, grid, latitude / longitude,
+  primary group, survey flag).
+- **`point_group_set`**: rename, description, UDP classification, elevation and raw description overrides (on / off),
+  style overrides (on / off).
+- **Description keys**: `description_key_create` takes the scale and rotation parameters; `description_key_delete`,
+  `description_key_order` (key set search order).
+- **`surface_tin_edit`**: several added vertices go in one AddVertices operation and elevations set to one value in
+  one SetVerticesElevation operation (one definition entry instead of one per vertex); `set_inside` + `set_elevation`
+  flattens every vertex inside a polygon.
+- **`udp_set`** finds points by number directly (it scanned every point for each number).
+- **`corridor_rebuild all: true`**: CorridorCollection.RebuildAll.
+- **`get_surface_volume polygon`** (+ `datum`): cut / fill / net inside a polygon (Surface.GetBoundedVolumes).
+- **`sample_surface slope: true`**: slope (%) and direction at each point.
+- **`parts_set`**: reference surface / alignment, description and design rules re-applied for many gravity parts.
+- **`network_cover_check`** (read): pipes below a minimum or above a maximum cover, with the points and amounts.
+- **List forms**: `attribute_set` takes `handles` or `block` (every reference in model space and on layouts),
+  `layer_set` takes `names` (wildcards), `object_set` takes `names`.
+- Live test: `tests\run_v032.bat`.
+
 ## Unreleased
 
 - build_package.bat: the source zip is made with git archive (only the repo's committed files); it used to copy everything in the folder, including local folders (71 MB instead of 0.9 MB).

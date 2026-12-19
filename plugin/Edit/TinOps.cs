@@ -68,9 +68,20 @@ internal static class TinOps
         var done = new Dictionary<string, int>();
         void Count(string k) => done[k] = done.TryGetValue(k, out int n) ? n + 1 : 1;
 
-        foreach (var r in Rows(p, "add_vertices", 3, "surface_tin_edit")) { s.AddVertex(new Point3d(r[0], r[1], r[2])); Count("verticesAdded"); }
-        foreach (var r in Rows(p, "set_elevations", 3, "surface_tin_edit"))
-        { s.SetVertexElevation(Vertex(s, r[0], r[1], tol, "set_elevations"), r[2]); Count("elevationsSet"); }
+        // Several vertices: one AddVertices / SetVerticesElevation operation instead of one definition entry per vertex.
+        var adds = Rows(p, "add_vertices", 3, "surface_tin_edit");
+        if (adds.Count == 1) s.AddVertex(new Point3d(adds[0][0], adds[0][1], adds[0][2]));
+        else if (adds.Count > 1) s.AddVertices(new Point3dCollection(adds.Select(r => new Point3d(r[0], r[1], r[2])).ToArray()));
+        if (adds.Count > 0) done["verticesAdded"] = adds.Count;
+        var sets = Rows(p, "set_elevations", 3, "surface_tin_edit")
+            .Select(r => (v: Vertex(s, r[0], r[1], tol, "set_elevations"), z: r[2])).ToList();
+        // SetVerticesElevation takes one elevation for all its vertices: group by elevation.
+        foreach (var byZ in sets.GroupBy(t => t.z))
+        {
+            var vs = byZ.Select(t => t.v).GroupBy(v => $"{Math.Round(v.Location.X, 4)},{Math.Round(v.Location.Y, 4)}").Select(g => g.First()).ToList();
+            if (vs.Count == 1) s.SetVertexElevation(vs[0], byZ.Key); else s.SetVerticesElevation(vs, byZ.Key);
+        }
+        if (sets.Count > 0) done["elevationsSet"] = sets.Count;
         foreach (var r in Rows(p, "move_vertices", 4, "surface_tin_edit"))
         { s.MoveVertex(Vertex(s, r[0], r[1], tol, "move_vertices"), new Point2d(r[2], r[3])); Count("verticesMoved"); }
         foreach (var r in Rows(p, "add_lines", 4, "surface_tin_edit"))
@@ -103,8 +114,18 @@ internal static class TinOps
             s.RaiseVertices(verts, NeedDbl(p, "raise_by"));
             done["verticesRaised"] = verts.Length;
         }
+        if (Has(p, "set_inside"))
+        {
+            // Flatten an area: every vertex inside the polygon to one elevation (pads, ponds).
+            var poly = PtList(p, "set_inside", "surface_tin_edit set_inside", 3, 5000);
+            var border = new Point3dCollection(poly.Select(q => new Point3d(q.X, q.Y, 0)).Append(new Point3d(poly[0].X, poly[0].Y, 0)).ToArray());
+            var verts = s.GetVerticesInsideBorder(border);
+            if (verts.Length == 0) throw new ArgumentException("surface_tin_edit: no TIN vertex inside set_inside.");
+            s.SetVerticesElevation(verts, NeedDbl(p, "set_elevation"));
+            done["verticesSetInside"] = verts.Length;
+        }
         if (done.Count == 0)
-            throw new ArgumentException("surface_tin_edit: give add_vertices, set_elevations, move_vertices, add_lines, swap_edges, delete_lines, delete_vertices, raise or raise_inside + raise_by.");
+            throw new ArgumentException("surface_tin_edit: give set_inside + set_elevation, add_vertices, set_elevations, move_vertices, add_lines, swap_edges, delete_lines, delete_vertices, raise or raise_inside + raise_by.");
         s.Rebuild();
         return new { surface = s.Name, done, before, after = Stats(s) };
     }
