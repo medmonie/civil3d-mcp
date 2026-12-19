@@ -77,12 +77,14 @@ internal static class TinOps
         // due to the current state of the object" (live run 0.32). Rebuild before the edits that pick vertices or edges.
         if (adds.Count > 0 && new[] { "set_elevations", "move_vertices", "add_lines", "swap_edges", "delete_lines", "delete_vertices", "raise_inside", "set_inside" }.Any(k => Has(p, k)))
             s.Rebuild();
-        var sets = Rows(p, "set_elevations", 3, "surface_tin_edit")
-            .Select(r => (v: Vertex(s, r[0], r[1], tol, "set_elevations"), z: r[2])).ToList();
-        // SetVerticesElevation takes one elevation for all its vertices: group by elevation.
-        foreach (var byZ in sets.GroupBy(t => t.z))
+        var sets = Rows(p, "set_elevations", 3, "surface_tin_edit");
+        // SetVerticesElevation takes one elevation for all its vertices: group by elevation. Each group's vertices are
+        // picked just before its call - a vertex picked before an earlier elevation change is stale and the call throws
+        // "Operation is not valid due to the current state of the object" (live run 2).
+        foreach (var byZ in sets.GroupBy(r => r[2]))
         {
-            var vs = byZ.Select(t => t.v).GroupBy(v => $"{Math.Round(v.Location.X, 4)},{Math.Round(v.Location.Y, 4)}").Select(g => g.First()).ToList();
+            var vs = byZ.Select(r => Vertex(s, r[0], r[1], tol, "set_elevations"))
+                .GroupBy(v => $"{Math.Round(v.Location.X, 4)},{Math.Round(v.Location.Y, 4)}").Select(g => g.First()).ToList();
             if (vs.Count == 1) s.SetVertexElevation(vs[0], byZ.Key); else s.SetVerticesElevation(vs, byZ.Key);
         }
         if (sets.Count > 0) done["elevationsSet"] = sets.Count;

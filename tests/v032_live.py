@@ -228,8 +228,8 @@ def network():
     edit("fixture: gravity network", [
         {"op": "pipe_network_create", "name": NET, "parts_list": key},
         {"op": "pipe_network_add", "network": NET,
-         "structures": [{"id": "A1", "name": f"A1{tag}", "at": [ox + 20, oy + 20, 20.6], "family": sf[0]["family"], "size_index": 0},
-                        {"id": "A2", "name": f"A2{tag}", "at": [ox + 120, oy + 20, 22.6], "family": sf[0]["family"], "size_index": 0}],
+         "structures": [{"id": "A1", "name": f"A1{tag}", "at": [ox + 20, oy + 20, 22.6], "sump": 19.0, "family": sf[0]["family"], "size_index": 0},
+                        {"id": "A2", "name": f"A2{tag}", "at": [ox + 120, oy + 20, 24.6], "sump": 19.0, "family": sf[0]["family"], "size_index": 0}],
          "pipes": [{"name": f"PA{tag}", "start": [ox + 20, oy + 20, 20.3], "end": [ox + 120, oy + 20, 20.0],
                     "family": round_pf[0]["family"], "size_index": 0, "start_structure": f"A1{tag}", "end_structure": f"A2{tag}"}]}])
     out = edit("parts_set reference surface + description", [{"op": "parts_set", "network": NET, "reference_surface": EG2, "description": "bulk"}])
