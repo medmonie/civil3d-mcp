@@ -1,7 +1,9 @@
 @echo off
 rem Builds the distributables in dist\ (log: package_build.txt):
 rem   C3dMcp.zip         installer: plugin bundle (Civil 3D 2024 + 2025 + 2027) + c3d-mcp-server.exe + install.bat
-rem   C3dMcp-source.zip  clean source tree for building on another PC (no bin, obj, .venv, dist, refs, logs)
+rem   C3dMcp-source.zip  clean source tree for building on another PC: git archive of HEAD in a git checkout (committed
+rem                      files only; the log warns about uncommitted changes), else a folder copy without bin, obj,
+rem                      .venv, dist, refs, logs and local folders (_old, _backup_*, ChatGPT audit, Claude outputs)
 rem Needs on THIS machine only: .NET 10 SDK, Python 3.10+ with server\.venv (run setup_server.bat once).
 rem Each release is built when its Civil 3D DLLs are found (installed, or copied into refs\YYYY\ - see refs\README.md).
 rem A release that cannot be built here is taken from plugin\prebuilt\YYYY\ if present (each package build refreshes
@@ -40,12 +42,28 @@ powershell -NoProfile -Command "Compress-Archive -Path dist\C3dMcp -DestinationP
 
 echo [4/4] source zip >> "%LOG%"
 set "SRC=dist\_src\civil3d-mcp"
-robocopy . "%SRC%" /E /NFL /NDL /NJH /NJS /XD dist bin obj .venv .venv_old __pycache__ .git .vs results refs prebuilt /XF local.props build_result.txt setup_result.txt package_build.txt archive_result.txt plot.log *.user *.suo *.zip >> "%LOG%" 2>&1
+if exist dist\_src rmdir /s /q dist\_src
+rem In a git checkout: git archive of HEAD, so only the repo's committed files reach the zip (never _old\, notes or
+rem other local folders). Outside git: copy the folder, minus build output and known local folders.
+git rev-parse --is-inside-work-tree >nul 2>&1 || goto src_copy
+echo source: git archive HEAD >> "%LOG%"
+for /f "delims=" %%S in ('git status --porcelain --untracked-files=no 2^>nul') do (
+  echo WARNING: uncommitted changes in the work tree; the source zip holds only committed files >> "%LOG%"
+  goto src_archive
+)
+:src_archive
+if exist dist\C3dMcp-source.zip del dist\C3dMcp-source.zip
+git archive --format=zip --prefix=civil3d-mcp/ -o dist\C3dMcp-source.zip HEAD >> "%LOG%" 2>&1 || goto fail
+goto src_done
+:src_copy
+echo source: folder copy (not a git checkout) >> "%LOG%"
+robocopy . "%SRC%" /E /NFL /NDL /NJH /NJS /XD dist bin obj .venv .venv_old __pycache__ .git .vs results refs prebuilt _old _backup_* "ChatGPT audit" "Claude outputs" /XF local.props build_result.txt setup_result.txt package_build.txt archive_result.txt plot.log *.user *.suo *.zip >> "%LOG%" 2>&1
 if errorlevel 8 goto fail
 mkdir "%SRC%\refs" 2>nul
 copy /y refs\README.md "%SRC%\refs\" >> "%LOG%" 2>&1
 powershell -NoProfile -Command "Compress-Archive -Path dist\_src\civil3d-mcp -DestinationPath dist\C3dMcp-source.zip -Force" >> "%LOG%" 2>&1 || goto fail
 rmdir /s /q dist\_src
+:src_done
 
 if defined MISSING (echo RESULT=OK_PARTIAL missing:%MISSING% >> "%LOG%") else (echo RESULT=OK >> "%LOG%")
 exit /b 0

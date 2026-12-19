@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- build_package.bat: the source zip is made with git archive (only the repo's committed files); it used to copy everything in the folder, including local folders (71 MB instead of 0.9 MB).
+
 ## 0.31.0
 
 Audit of 0.31 (18 Dec 2026, docs in the project's AUDIT_0.31.md), fixed before release:
