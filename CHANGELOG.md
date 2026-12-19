@@ -31,11 +31,9 @@ COGO points in bulk and the first finds of the 0.31 API scan (all members checke
 - **`network_cover_check`** (read): pipes below a minimum or above a maximum cover, with the points and amounts.
 - **List forms**: `attribute_set` takes `handles` or `block` (every reference in model space and on layouts),
   `layer_set` takes `names` (wildcards), `object_set` takes `names`.
+- **build_package.bat**: the source zip is made with git archive (only the repo's committed files); it used to copy
+  everything in the folder, including local folders (71 MB instead of 0.9 MB).
 - Live test: `tests\run_v032.bat`.
-
-## Unreleased
-
-- build_package.bat: the source zip is made with git archive (only the repo's committed files); it used to copy everything in the folder, including local folders (71 MB instead of 0.9 MB).
 
 ## 0.31.0
 
