@@ -53,14 +53,24 @@ internal static class AssemblyOps
         return N(a) == N(want) && N(want).Length > 0;
     }
 
+    /// <summary>A parameter's display name; stock subassemblies give a resource number ("12409"), resolved to its text.</summary>
+    private static string? Display(CivilDb.Subassembly s, Func<string> get)
+    {
+        string? n = null;
+        try { n = get(); } catch { return null; }
+        if (n != null && uint.TryParse(n, out uint rid))
+            try { var t = s.GetResourceString(rid); if (!string.IsNullOrWhiteSpace(t)) return t; } catch { }
+        return n;
+    }
+
     /// <summary>Every parameter of a subassembly: key, display name, type and value.</summary>
     internal static List<object> Parameters(CivilDb.Subassembly s)
     {
         var rows = new List<object>();
-        try { foreach (CivilRt.ParamDouble x in s.ParamsDouble) rows.Add(new { key = x.Key, name = Safe(() => x.DisplayName), type = "double", value = (object)Math.Round(x.Value, 6), readOnly = Safe(() => x.IsReadOnly) }); } catch { }
-        try { foreach (CivilRt.ParamLong x in s.ParamsLong) rows.Add(new { key = x.Key, name = Safe(() => x.DisplayName), type = "long", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
-        try { foreach (CivilRt.ParamBool x in s.ParamsBool) rows.Add(new { key = x.Key, name = Safe(() => x.DisplayName), type = "bool", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
-        try { foreach (CivilRt.ParamString x in s.ParamsString) rows.Add(new { key = x.Key, name = Safe(() => x.DisplayName), type = "string", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
+        try { foreach (CivilRt.ParamDouble x in s.ParamsDouble) rows.Add(new { key = x.Key, name = Display(s, () => x.DisplayName), type = "double", value = (object)Math.Round(x.Value, 6), readOnly = Safe(() => x.IsReadOnly) }); } catch { }
+        try { foreach (CivilRt.ParamLong x in s.ParamsLong) rows.Add(new { key = x.Key, name = Display(s, () => x.DisplayName), type = "long", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
+        try { foreach (CivilRt.ParamBool x in s.ParamsBool) rows.Add(new { key = x.Key, name = Display(s, () => x.DisplayName), type = "bool", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
+        try { foreach (CivilRt.ParamString x in s.ParamsString) rows.Add(new { key = x.Key, name = Display(s, () => x.DisplayName), type = "string", value = (object)x.Value, readOnly = Safe(() => x.IsReadOnly) }); } catch { }
         return rows;
     }
 
@@ -69,14 +79,14 @@ internal static class AssemblyOps
     {
         string what = $"{op}: {s.Name} '{key}'";
         foreach (CivilRt.ParamDouble x in s.ParamsDouble)
-            if (KeyMatch(x.Key, key) || KeyMatch(Safe(() => x.DisplayName) as string, key))
+            if (KeyMatch(x.Key, key) || KeyMatch(Display(s, () => x.DisplayName), key))
             {
                 double before = x.Value;
                 x.Value = Number(v, what);
                 return new { key = x.Key, before = Math.Round(before, 6), after = Math.Round(x.Value, 6) };
             }
         foreach (CivilRt.ParamLong x in s.ParamsLong)
-            if (KeyMatch(x.Key, key) || KeyMatch(Safe(() => x.DisplayName) as string, key))
+            if (KeyMatch(x.Key, key) || KeyMatch(Display(s, () => x.DisplayName), key))
             {
                 int before = x.Value;
                 double d = Number(v, what);
@@ -85,7 +95,7 @@ internal static class AssemblyOps
                 return new { key = x.Key, before = (object)before, after = (object)x.Value };
             }
         foreach (CivilRt.ParamBool x in s.ParamsBool)
-            if (KeyMatch(x.Key, key) || KeyMatch(Safe(() => x.DisplayName) as string, key))
+            if (KeyMatch(x.Key, key) || KeyMatch(Display(s, () => x.DisplayName), key))
             {
                 if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new ArgumentException($"{what}: takes true or false.");
                 bool before = x.Value;
@@ -93,7 +103,7 @@ internal static class AssemblyOps
                 return new { key = x.Key, before = (object)before, after = (object)x.Value };
             }
         foreach (CivilRt.ParamString x in s.ParamsString)
-            if (KeyMatch(x.Key, key) || KeyMatch(Safe(() => x.DisplayName) as string, key))
+            if (KeyMatch(x.Key, key) || KeyMatch(Display(s, () => x.DisplayName), key))
             {
                 string before = x.Value;
                 x.Value = Text(v);
@@ -148,6 +158,27 @@ internal static class AssemblyOps
             if (uses) list.Add((CivilDb.Corridor)c.Tr.GetObject(cid, OpenMode.ForWrite));
         }
         return list;
+    }
+
+    /// <summary>
+    /// Rebuild a corridor (and its surfaces) after the batch is committed. Live run 1 of 0.33: a rebuild inside the
+    /// transaction that changed a subassembly parameter or an applied-subassembly override built the old values; the
+    /// next rebuild showed the change. The in-transaction rebuild keeps the corridor current for later operations.
+    /// </summary>
+    internal static void RebuildAfterCommit(EditContext c, CivilDb.Corridor cor)
+    {
+        try { cor.Rebuild(); } catch (Exception ex) { c.Warn($"corridor '{cor.Name}' did not rebuild: {ex.Message}"); }
+        var id = cor.ObjectId; string name = cor.Name; var db = c.Db;
+        c.AfterCommit.Add(() =>
+        {
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                try { ((CivilDb.Corridor)tr.GetObject(id, OpenMode.ForWrite)).Rebuild(); }
+                catch (Exception ex) { c.Warn($"corridor '{name}' did not rebuild after commit: {ex.Message}"); }
+                tr.Commit();
+            }
+        });
+        CorridorOps.RebuildCorridorSurfaces(c, cor);
     }
 
     // ---------------------------------------------------------------- assembly_import
@@ -222,6 +253,9 @@ internal static class AssemblyOps
             var target = Sub(c.Tr, a, NeedStr(r, "subassembly"), op, OpenMode.ForRead);
             string cls = NeedStr(r, "class");
             var neu = ImportStock(c, cls, StrParam(r, "name") ?? $"{a.Name} - {cls.Split('.').Last()}", a.Location, op);
+            // Live run 1: the new subassembly came in on the Right whatever the side of the one it replaced.
+            var side = Has(r, "side") ? EnumParam(r, "side", CivilDb.SubassemblySideType.Right) : target.Side;
+            try { neu.Side = side; } catch (Exception ex) { c.Warn($"{op}: {neu.Name}: side could not be set: {ex.Message}"); }
             a.ReplaceSubassembly(neu.ObjectId, target.ObjectId);
             done.Add(new { replaced = target.Name, with = neu.Name });
         }
@@ -276,9 +310,8 @@ internal static class AssemblyOps
         if (BoolParam(p, "rebuild_corridors") == true)
             foreach (var cor in CorridorsUsing(c, a.ObjectId))
             {
-                try { cor.Rebuild(); rebuilt.Add(cor.Name); }
-                catch (Exception ex) { c.Warn($"corridor '{cor.Name}' did not rebuild: {ex.Message}"); }
-                CorridorOps.RebuildCorridorSurfaces(c, cor);
+                RebuildAfterCommit(c, cor);
+                rebuilt.Add(cor.Name);
             }
         return new { done, rebuiltCorridors = rebuilt, summary = Summary(c.Tr, a) };
     }
@@ -401,11 +434,7 @@ internal static class AssemblyOps
             rows.Add(new { station = R3(st), changed });
         }
         bool rebuild = BoolParam(p, "rebuild") ?? true;
-        if (rebuild)
-        {
-            try { cor.Rebuild(); } catch (Exception ex) { c.Warn($"corridor '{cor.Name}' did not rebuild: {ex.Message}"); }
-            CorridorOps.RebuildCorridorSurfaces(c, cor);
-        }
+        if (rebuild) RebuildAfterCommit(c, cor);
         return new { corridor = cor.Name, baseline = bl.Name, subassembly = subName, stations = rows.Count, rebuilt = rebuild, results = rows };
     }
 }

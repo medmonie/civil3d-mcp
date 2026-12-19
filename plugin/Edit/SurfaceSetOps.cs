@@ -96,7 +96,17 @@ internal static class SurfaceSetOps
         {
             try { s.Rebuild(); rebuilt = true; }
             catch (Exception ex) { c.Warn($"{op}: '{s.Name}' did not rebuild: {ex.Message}"); }
+            // Live run 1: the in-transaction rebuild kept the long triangles; build options apply on a rebuild after commit.
+            var id = s.ObjectId; string sn = s.Name; var db = c.Db;
+            c.AfterCommit.Add(() =>
+            {
+                using var tr = db.TransactionManager.StartTransaction();
+                try { ((CivilDb.Surface)tr.GetObject(id, OpenMode.ForWrite)).Rebuild(); }
+                catch (Exception ex) { c.Warn($"{op}: '{sn}' did not rebuild after commit: {ex.Message}"); }
+                tr.Commit();
+            });
         }
-        return new { surface = s.Name, handle = H(s.ObjectId), type = s.GetType().Name, changed = rows, rebuilt };
+        object? triangles = s is CivilDb.TinSurface tin ? Safe(() => new { visible = tin.GetTriangles(false).Count, all = tin.GetTriangles(true).Count }) : null;
+        return new { surface = s.Name, handle = H(s.ObjectId), type = s.GetType().Name, changed = rows, rebuilt, trianglesInTransaction = triangles };
     }
 }

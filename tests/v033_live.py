@@ -130,6 +130,7 @@ def assemblies():
     check("the corridor using it was rebuilt", COR in (r.get("rebuiltCorridors") or []), str(r.get("rebuiltCorridors")))
     sec = read("get_corridor_section", quiet=True, corridor=COR, station=50, codes=["ETW"])
     offs = sorted(p.get("offset") for p in (sec.get("points") or []) if "ETW" in (p.get("codes") or []))
+    check("parameter names resolved from resource numbers", not str(w.get("name", "")).isdigit(), str(w))
     check("corridor ETW right at 5.0 after the rebuild", any(near(o, 5.0, 0.02) for o in offs), str(offs))
 
     out = edit("assembly_edit insert shoulder after the right lane, mirror it", [
@@ -146,6 +147,7 @@ def assemblies():
     la = read("list_assemblies", quiet=True, assembly=ASM)
     names = (la.get("assemblies") or [{}])[0].get("subassemblies") or []
     check("replace: BasicLane is in the assembly", any(f"BL {tag}" in str(n) for n in names), str(names))
+    check("replace: BasicLane kept the Left side", f"BL {tag} (Left)" in names, str(names))
     note("subassemblies after replace", str(names))
     victim = next((str(n).rsplit(" (", 1)[0] for n in names if "ShR" in str(n) and "Left" in str(n)), None)
     if victim:
@@ -213,13 +215,13 @@ def surface():
     edit("surface with a far point", [{"op": "surface_create", "name": S, "points": pts}])
     win = [[ox + 350, oy - 50], [ox + 800, oy + 400]]
     before = read("tin_triangles", quiet=True, surface=S, window=win, limit=500)
-    n0 = len(before.get("triangles") or [])
+    n0 = before.get("total") or 0
     out = edit("surface_set max triangle length 15, max angle 170", [
         {"op": "surface_set", "surface": S, "max_triangle_length": 15, "max_angle": 170}])
     r = result(out)
-    note("surface_set rows", str(r.get("changed"))[:600])
+    note("surface_set rows", str(r.get("changed"))[:600] + " in transaction: " + str(r.get("trianglesInTransaction")))
     after = read("tin_triangles", quiet=True, surface=S, window=win, limit=500)
-    n1 = len(after.get("triangles") or [])
+    n1 = after.get("total") or 0
     check("long triangles gone (fewer triangles)", 0 < n1 < n0, f"{n0} -> {n1}")
     row = next((x for x in (r.get("changed") or []) if x.get("setting") == "max_angle (deg)"), {})
     check("max angle reads back 170 deg", near(row.get("after"), 170, 0.01), str(row))
@@ -228,7 +230,7 @@ def surface():
     out = edit("surface_set limits off again, exclude below 0", [
         {"op": "surface_set", "surface": S, "max_triangle_length": False, "max_angle": False, "exclude_below": 0}])
     again = read("tin_triangles", quiet=True, surface=S, window=win, limit=500)
-    check("limit off: triangles back", len(again.get("triangles") or []) == n0, f"{n0} vs {len(again.get('triangles') or [])}")
+    check("limit off: triangles back", again.get("total") == n0, f"{n0} vs {again.get('total')}")
     out = edit("surface_set lock", [{"op": "surface_set", "surface": S, "lock": True}])
     check("locked, so not rebuilt", result(out).get("rebuilt") is False, str(result(out))[:300])
     out = edit("unlock through property_set", [{"op": "property_set", "handle": result(out).get("handle") or "", "properties": {"lock": False}}])
