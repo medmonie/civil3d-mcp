@@ -57,6 +57,7 @@ internal static class Registry
         // corridors
         Read("list_corridors", CorridorRead.ListCorridors);
         Read("list_assemblies", CorridorRead.ListAssemblies);
+        Read("get_corridor_parameters", CorridorRead.GetCorridorParameters);
         // gravity networks
         Read("list_pipe_networks", GravityRead.ListPipeNetworks);
         Read("list_pipes", GravityRead.ListPipes);

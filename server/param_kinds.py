@@ -143,6 +143,23 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "subassemblies": "list",
         "type": "text: a AssemblyType value (default UndividedCrownedRoad)",
     },
+    "assembly_edit": {
+        "assembly": "name of an existing assembly",
+        "insert": "list",
+        "mirror": "list of text",
+        "parameters": "list",
+        "rebuild_corridors": "true or false",
+        "remove": "list of text",
+        "replace": "list",
+    },
+    "assembly_import": {
+        "at": "[x, y] or [x, y, z]",
+        "if_exists": "one of: error | skip (default error)",
+        "item_id": "text",
+        "name": "text",
+        "path": "text",
+        "source": "text",
+    },
     "attribute_set": {
         "block": "text",
         "handle": "handle of an object: hexadecimal text such as '71B7', from a read action",
@@ -309,6 +326,15 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "split": "true or false",
         "style": "name of an existing alignment style or feature line style or profile style (default: 'Standard', else the first; see list_styles)",
     },
+    "corridor_overrides_set": {
+        "baseline": "text",
+        "clear": "list of text",
+        "corridor": "name of an existing corridor",
+        "rebuild": "true or false",
+        "station_range": "list of numbers",
+        "stations": "list of numbers",
+        "subassembly": "text",
+    },
     "corridor_points_export": {
         "codes": "list of text",
         "corridor": "name of an existing corridor",
@@ -362,11 +388,16 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "name": "text",
     },
     "corridor_surface_set": {
+        "add_link_codes": "list",
         "boundaries": "list",
         "corridor": "name of an existing corridor",
         "feature_line_codes": "list of text",
         "masks": "list",
+        "overhang_correction": "one of: none | top_links | bottom_links",
         "rebuild": "true or false",
+        "remove_feature_line_codes": "list of text",
+        "remove_link_codes": "list of text",
+        "style": "text",
         "surface": "text",
     },
     "corridor_targets_set": {
@@ -884,6 +915,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
         "points": "true or false",
         "to_station": "number",
     },
+    "get_corridor_parameters": {
+        "baseline": "text",
+        "corridor": "name of an existing corridor",
+        "overridden_only": "true or false",
+        "station": "number",
+        "subassembly": "text",
+    },
     "get_corridor_regions": {
         "baseline": "text",
         "corridor": "name of an existing corridor",
@@ -1137,6 +1175,10 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     "linetype_load": {
         "file": "text",
         "names": "list of text",
+    },
+    "list_assemblies": {
+        "assembly": "text",
+        "parameters": "true or false",
     },
     "list_blocks": {
         "limit": "whole number 1 to 5000 (default 500)",
@@ -2030,6 +2072,13 @@ PARAM_KINDS: dict[str, dict[str, str]] = {
     },
     "surface_rebuild": {
         "name": "name of an existing surface",
+    },
+    "surface_set": {
+        "auto_rebuild": "true or false",
+        "crossing_breaklines": "one of: first | last | average | none",
+        "lock": "true or false",
+        "rebuild": "true or false",
+        "surface": "name of an existing surface",
     },
     "surface_simplify": {
         "max_elevation_change": "number",

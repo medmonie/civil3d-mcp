@@ -27,6 +27,8 @@ internal static class EditEngine
         // Civil 3D
         TerrainOps.Register(Ops);
         PointOps.Register(Ops);
+        AssemblyOps.Register(Ops);
+        SurfaceSetOps.Register(Ops);
         NetworkBulkOps.Register(Ops);
         AlignmentOps.Register(Ops);
         CorridorOps.Register(Ops);

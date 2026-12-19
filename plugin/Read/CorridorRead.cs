@@ -50,20 +50,46 @@ internal static class CorridorRead
 
     public static object ListAssemblies(JsonElement p) => WithRead((db, tr) =>
     {
+        // 0.33: parameters: true adds each subassembly's parameters (key, name, type, value); assembly filters by name.
+        bool withParams = BoolParam(p, "parameters") == true;
+        string? only = StrParam(p, "assembly");
         var rows = new List<object>();
         foreach (ObjectId id in Civ.AssemblyCollection)
         {
             var a = (CivilDb.Assembly)tr.GetObject(id, OpenMode.ForRead);
+            if (only != null && !SameName(a.Name, only)) continue;
             var subs = new List<object?>();
-            try
+            foreach (var s in AssemblyOps.Subassemblies(tr, a))
             {
-                foreach (CivilDb.AssemblyGroup g in a.Groups)
-                    foreach (ObjectId sid in g.GetSubassemblyIds())
-                        subs.Add(Safe(() => { var s = (CivilDb.Subassembly)tr.GetObject(sid, OpenMode.ForRead); return $"{s.Name} ({s.Side})"; }));
+                if (!withParams) { subs.Add(Safe(() => $"{s.Name} ({s.Side})")); continue; }
+                subs.Add(new { name = s.Name, handle = H(s.ObjectId), side = Safe(() => s.Side.ToString()), parameters = AssemblyOps.Parameters(s) });
             }
-            catch { /* empty assembly */ }
             rows.Add(new { name = a.Name, handle = H(id), type = Safe(() => a.Type.ToString()), location = Safe(() => P3(a.Location)), subassemblies = subs });
         }
+        if (only != null && rows.Count == 0) throw new ArgumentException($"list_assemblies: no assembly '{only}'.");
         return new { count = rows.Count, assemblies = rows };
+    });
+
+    /// <summary>0.33: subassembly parameters as applied at a corridor station (value, design value, overridden).</summary>
+    public static object GetCorridorParameters(JsonElement p) => WithRead((db, tr) =>
+    {
+        const string op = "get_corridor_parameters";
+        var cor = FindCorridor(Civ, tr, NeedStr(p, "corridor"));
+        var bl = AssemblyOps.Baseline(tr, cor, StrParam(p, "baseline"), op);
+        var stations = bl.SortedStations();
+        if (stations.Length == 0) throw new ArgumentException($"{op}: baseline '{bl.Name}' has no stations (rebuild the corridor).");
+        double want = NeedDbl(p, "station");
+        double used = stations.OrderBy(s => Math.Abs(s - want)).First();
+        string? only = StrParam(p, "subassembly");
+        bool overriddenOnly = BoolParam(p, "overridden_only") == true;
+        var aa = bl.GetAppliedAssemblyAtStation(used);
+        var subs = new List<object>();
+        foreach (var (asub, name) in AssemblyOps.AppliedSubs(tr, aa))
+        {
+            if (only != null && !SameName(name, only)) continue;
+            var prms = asub.Parameters.Where(x => !overriddenOnly || Safe(() => x.IsOverriden) is true).Select(AssemblyOps.ParamRow).ToList();
+            subs.Add(new { subassembly = name, parameters = prms });
+        }
+        return new { corridor = cor.Name, baseline = bl.Name, station = R3(used), requested = want, subassemblies = subs };
     });
 }

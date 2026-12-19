@@ -205,7 +205,13 @@ READ_GROUPS: dict[str, Group] = {
         "get_corridor_section": ("A corridor's section at a station (nearest frequency station): points with codes, offset and elevation "
                                  "to the baseline; links with codes; shapes with codes and area.",
                                  {"corridor": "", "station": "", "baseline?": "name or alignment, default: the first", "codes?": "codes to keep"}),
-        "list_assemblies": ("Assemblies with their subassemblies (for corridor_create).", {}),
+        "list_assemblies": ("Assemblies with their subassemblies (for corridor_create); with parameters: true each subassembly's "
+                            "parameters (key, name, type, value) for assembly_edit.",
+                            {"assembly?": "only this one", "parameters?": "default false"}),
+        "get_corridor_parameters": ("Subassembly parameters as applied at a corridor station (nearest frequency station): value, "
+                                    "design value, overridden. For corridor_overrides_set.",
+                                    {"corridor": "", "station": "", "baseline?": "default: first", "subassembly?": "only this one",
+                                     "overridden_only?": "default false"}),
         "get_corridor_feature_lines": ("Corridor feature lines by code over a station range: side, start/end station, plan and 3D "
                                        "length, offset and elevation range, points [station, offset, elevation, x, y]; plus the point, "
                                        "link and shape codes the sections in that range carry.",
@@ -379,6 +385,11 @@ LOCAL_ACTIONS: Group = {
     "help": ("This catalogue with every parameter. Pass topic to narrow it.",
              {"topic?": "an action or edit operation name (full summary and every parameter), a [group title] as in the tool "
                         "description (what each of its entries does), or several of either separated by commas"}),
+    "read_batch": ("Several reads in one call (up to 20), run in order; each answer or error comes back in the same order. Use it "
+                   "to gather what a task needs at once, e.g. get_drawing_info + list_alignments + list_profiles + list_surfaces. "
+                   "view_snapshot, edits and imports are not allowed inside.",
+                   {"reads": "[{action, params?}, ...]", "target?": "drawing target from get_drawing_info, passed to every read that has none",
+                    "stop_on_error?": "default false: later reads still run"}),
     "check_layer_names": ("QA: layers whose names do not fully match a regular expression (e.g. the BEP layer convention).",
                           {"pattern": "regular expression", "skip_xref_layers?": "default true", "target?": "from get_drawing_info"}),
     "check_default_names": ("QA: surfaces, alignments and networks still carrying Civil 3D's auto-generated names.",
@@ -911,6 +922,13 @@ EDIT_GROUPS: dict[str, Group] = {
                                     "walls?": "[{handle, elevation | elevations: [per vertex] (absolute level of the wall's offset side), right_side?: default true}]",
                                     "mid_ordinate?": "default 1", "max_distance?": "supplementing; contours 100, others 0",
                                     "weeding_distance?": "contours 15, others 0", "weeding_angle?": "contours 4, others 0", "minimize_flat_areas?": "contours, default false", "rebuild?": "default true"}),
+        "surface_set": ("A surface's build options: maximum triangle length (the fix for long edge triangles), maximum angle "
+                        "between adjacent TIN lines, elevations excluded below / above, crossing breaklines; auto-rebuild and lock. "
+                        "Values are read back; the surface is rebuilt.",
+                        {"surface": "", "max_triangle_length?": "length, or false to turn it off", "max_angle?": "degrees, or false",
+                         "exclude_below?": "elevation, or false", "exclude_above?": "elevation, or false",
+                         "crossing_breaklines?": "first | last | average | none", "auto_rebuild?": "", "lock?": "",
+                         "rebuild?": "default true (not when locked)"}),
         "surface_operations_set": ("Edit a surface's definition history: enable, disable, move or remove operations by index "
                                    "(get_surface_operations), then rebuild.",
                                    {"surface": "", "enable?": "[index]", "disable?": "[index]",
@@ -1045,6 +1063,18 @@ EDIT_GROUPS: dict[str, Group] = {
                                   "columns?": "default 5", "spacing_x?": "default 80", "spacing_y?": "default 50"}),
     },
     "Corridors": {
+        "assembly_import": ("Import an assembly from another drawing (.dwg / .dwt, read without opening it) or a tool catalog (.atc "
+                            "item), e.g. the office's standard road assemblies.",
+                            {"name": "name in this drawing", "path": "full path of the .dwg / .dwt / .atc", "at": "[x,y] where it is drawn",
+                             "source?": "assembly name in that drawing (default: name)", "item_id?": "catalog item id (.atc only)",
+                             "if_exists?": "error (default) | skip"}),
+        "assembly_edit": ("Change an existing assembly: remove, replace, insert or mirror subassemblies, and set subassembly "
+                          "parameters (lane width, slopes, curb sizes; keys from list_assemblies with parameters: true). Order: "
+                          "remove, replace, insert, mirror, parameters.",
+                          {"assembly": "", "remove?": "[subassembly]", "replace?": "[{subassembly, class, name?}]",
+                           "insert?": "[{class, name?, side?: Right | Left, after? | before? | attach_to?: subassembly}] (none: at the baseline)",
+                           "mirror?": "[subassembly]", "parameters?": "[{subassembly, values: {key or display name: value}}]",
+                           "rebuild_corridors?": "rebuild every corridor that uses the assembly (default false)"}),
         "assembly_create": ("Create an assembly from stock subassemblies, attached in the order given (each one to the end of the "
                             "previous one on its side).",
                             {"name": "", "at": "[x,y] where the assembly is drawn",
@@ -1066,10 +1096,19 @@ EDIT_GROUPS: dict[str, Group] = {
                                  {"corridor": "", "baseline?": "default: first", "add?": "{name, assembly, start_station, end_station}",
                                   "merge?": "[first region, last region]", "region?": "region to change", "start_station?": "", "end_station?": "",
                                   "split_at?": "station", "add_stations?": "[station | {station, description}]", "delete_stations?": "[station]",
-                                  "frequency?": "{tangents?, curves?, spirals?, profile_curves?}",
+                                  "frequency?": "{tangents?, curves?, spirals?, profile_curves?, target_curves?, mod_curves?, mod_target_curves?, "
+                                                "curve_option?: at_increment | by_curvature | both, target_curve_option?: none | at_increment | by_curvature, "
+                                                "at_horizontal_geometry?, at_profile_geometry?, at_profile_high_low?, at_superelevation_critical?, "
+                                                "at_offset_target_geometry?, adjacent_to_offset_target_ends?} (true / false for the at_ flags)",
                                   "clear_stations?": "remove every extra station of region", "remove_overridden?": "[station] drop overrides there",
                                   "match_from?": "region to copy settings from", "match_option?": "all (default) | assembly_and_target | frequency",
                                   "rebuild?": "default true"}),
+        "corridor_overrides_set": ("Override subassembly parameters at chosen corridor frequency stations (e.g. a wider lane at a "
+                                   "bus bay), or clear the overrides; the corridor is rebuilt. Parameter keys: get_corridor_parameters.",
+                                   {"corridor": "", "baseline?": "default: first", "subassembly": "name as in list_assemblies",
+                                    "stations?": "[station] frequency stations (within 0.01)", "station_range?": "[start, end]: every frequency station in it",
+                                    "values?": "{key or display name: value}", "clear?": "true (every override) or [key]",
+                                    "rebuild?": "default true"}),
         "corridor_transitions_set": ("Transitions of subassembly parameters along a baseline (e.g. lane width 3.5 -> 5.0 over "
                                      "a station range): add or remove sets, replace all, import from / export to CSV.",
                                      {"corridor": "", "baseline?": "default: first",
@@ -1097,8 +1136,11 @@ EDIT_GROUPS: dict[str, Group] = {
                                     "section_view_group?": "default: the last",
                                     "plot_style?": "group plot style", "label_sets?": "[{source, label_set? (default: the first)}] section label set per section source",
                                     "update_layout?": ""}),
-        "corridor_surface_set": ("Boundaries, masks and breakline codes of a corridor surface.",
+        "corridor_surface_set": ("Boundaries, masks, link and feature-line codes, breaklines, style and overhang correction of a corridor surface.",
                                  {"corridor": "", "surface": "corridor surface name", "feature_line_codes?": "[code] added as breaklines",
+                                  "remove_feature_line_codes?": "[code]", "add_link_codes?": "[code | {code, breakline?}]",
+                                  "remove_link_codes?": "[code]", "link_breaklines?": "{link code: true | false}",
+                                  "style?": "surface style", "overhang_correction?": "none | top_links | bottom_links",
                                   "boundaries?": "[{name, extents: true | feature_line_code | points, type?: outside (default) | inside}]",
                                   "masks?": "[{name, feature_line_code | points}]", "rebuild?": "default true"}),
         "corridor_feature_line_export": ("Export a corridor feature line (by code, and index or side) as an alignment, a profile on "
@@ -1227,7 +1269,15 @@ EDIT_GROUPS: dict[str, Group] = {
                          "hold_on_resize_type, return_period, flow_rate, entry_loss, exit_loss, junction_loss, average_loss. Structure: "
                          "control_sump_by, sump_depth, rim_to_sump_height, automatic_rim_surface_adjustment, surface_adjustment_value, "
                          "structure_type, tailwater_condition, tailwater_elevation, known_capacity. Pipe / structure: known_flow. "
-                         "Corridor: maximum_triangle_side_length, rebuild_automatic, region_lock_mode. Enumerations take their "
+                         "Corridor: maximum_triangle_side_length, rebuild_automatic, region_lock_mode. SectionView: "
+                         "is_offset_range_automatic, offset_left, offset_right, is_elevation_range_automatic, elevation_min, elevation_max. "
+                         "Network: pipe_name_template, structure_name_template, pipe_plan_layer_name, pipe_profile_layer_name, "
+                         "pipe_network_section_layer_name, structure_plan_layer_name, structure_profile_layer_name. PressurePipeNetwork: "
+                         "pipe_name_template, fitting_name_template, appurtenance_name_template, pipe_run_name_template, pipe_plan_layer_name, "
+                         "pipe_profile_layer_name, pipe_section_layer_name, fitting_plan_layer_name, appurtenance_plan_layer_name. "
+                         "Surface: auto_rebuild, lock. SampleLine: lock_to_station. Alignment also: use_design_check_set, "
+                         "design_check_set_name, use_design_criteria_file, criteria_file_name. Profile also: use_design_check_set, "
+                         "design_check_set_name, use_design_criteria_file, design_speed_based. Enumerations take their "
                          "Civil 3D names (the error lists them); name, style and layer: object_set.",
                          {"handle": "", "properties": "{name: value, ...}"}),
         "surface_tin_edit": ("Edit a TIN surface's triangulation (each change is a surface edit in Civil 3D's definition; the surface "

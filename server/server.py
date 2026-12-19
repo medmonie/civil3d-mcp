@@ -149,8 +149,49 @@ def _remote_file_guard(name: str, params: dict[str, Any], *, remote: bool | None
 
 
 # Actions computed by this server: name -> (handler taking params, needs a write-enabled tool).
+MAX_BATCH_READS = 20
+
+
+def _read_batch(params: dict[str, Any]) -> dict[str, Any]:
+    """read_batch (0.33): several read actions in one tool call, so a task's opening reads cost one round trip."""
+    reads = params.get("reads")
+    if not isinstance(reads, list) or not reads:
+        raise ValueError("read_batch needs reads: a non-empty list of {action, params?}.")
+    if len(reads) > MAX_BATCH_READS:
+        raise ValueError(f"read_batch: {len(reads)} reads; the limit is {MAX_BATCH_READS} per call.")
+    stop = params.get("stop_on_error", False)
+    if type(stop) is not bool:
+        raise ValueError("read_batch: stop_on_error must be true or false.")
+    target = params.get("target")
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(reads, 1):
+        if not isinstance(item, dict) or not isinstance(item.get("action"), str):
+            raise ValueError(f"read_batch: item {index} must be {{action, params?}}.")
+        unknown = sorted(set(item) - {"action", "params"})
+        if unknown:
+            raise ValueError(f"read_batch: item {index} has unknown key(s) {', '.join(unknown)}; use {{action, params?}}.")
+        name = item["action"].strip()
+        if name not in catalog.READ_ACTIONS or name == "view_snapshot":
+            raise ValueError(f"read_batch: item {index} '{name}' is not a read action that can be batched "
+                             "(edits, imports, help, checks and view_snapshot run on their own).")
+        sub = item.get("params") or {}
+        if not isinstance(sub, dict):
+            raise ValueError(f"read_batch: item {index} params must be an object.")
+        if target is not None and "target" not in sub:
+            sub = {**sub, "target": target}
+        try:
+            results.append({"index": index, "action": name, "ok": True,
+                            "result": _dispatch(name, sub, True, False, include_edit_help=False)})
+        except Exception as exc:  # noqa: BLE001 - every failure is reported in place, like a single read would
+            results.append({"index": index, "action": name, "ok": False, "error": str(exc)})
+            if stop:
+                break
+    return {"count": len(results), "failed": sum(1 for r in results if not r["ok"]), "results": results}
+
+
 def _local_handlers() -> dict[str, tuple[Callable[[dict[str, Any]], Any], bool]]:
     return {
+        "read_batch": (_read_batch, False),
         "sewergems_import": (sewergems.build, True),
         "watergems_import": (watergems.build, True),
         "pp_sheets_create": (sheets.build, True),
@@ -423,7 +464,7 @@ def _register_resources(mcp: FastMCP, *, include_edits: bool) -> None:
 
 
 MIN_SDK = (1, 23)
-__version__ = "0.32.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
+__version__ = "0.33.0"   # keep in step with plugin/BridgeInfo.cs (tests/smoke_test.py checks it)
 
 
 def _require_sdk() -> None:

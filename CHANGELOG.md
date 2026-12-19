@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.33.0
+
+Assemblies, subassembly parameters and the first finds of the 0.32 API scan (every member checked in the 2024, 2025
+and 2027 DLLs; report in research/api-scan-0.32):
+
+- **`assembly_import`**: an assembly from another drawing (.dwg / .dwt, read without opening it) or a tool catalog
+  (.atc item), e.g. the office's standard road assemblies.
+- **`assembly_edit`**: remove, replace, insert (after / before / attached to a subassembly, or at the baseline) and
+  mirror subassemblies, and set subassembly parameters (lane width, slopes, curb sizes) through
+  Subassembly.ParamsDouble / Long / Bool / String; `rebuild_corridors` rebuilds the corridors that use it.
+- **`list_assemblies`** `parameters: true` lists each subassembly's parameters (key, name, type, value); `assembly` filters.
+- **`corridor_overrides_set`**: override subassembly parameters at chosen frequency stations (or a station range) and
+  clear overrides (AppliedSubassembly parameters); **`get_corridor_parameters`** reads them at a station (value,
+  design value, overridden).
+- **`surface_set`**: build options (maximum triangle length, maximum angle between TIN lines, elevations excluded
+  below / above, crossing breaklines), auto-rebuild, lock; read back before / after.
+- **`corridor_region_edit` frequency**: target curves, mid-ordinate distances, curve options and the "at geometry /
+  high-low / superelevation / offset target" switches.
+- **`corridor_surface_set`**: remove link and feature-line codes, add link codes (as breaklines), breakline on / off
+  per link code, surface style, overhang correction.
+- **`property_set`** takes text values and more settings: section view ranges, gravity and pressure network name
+  templates and layers, surface auto-rebuild / lock, sample line lock to station, alignment and profile design checks.
+- **`read_batch`**: up to 20 reads in one call (one round trip for the reads a task starts with).
+
 ## 0.32.0
 
 COGO points in bulk and the first finds of the 0.31 API scan (all members checked in the 2024, 2025 and 2027 DLLs):

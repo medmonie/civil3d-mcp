@@ -27,7 +27,29 @@ internal static class PropertyOps
                                 "surface_adjustment_value", "structure_type", "tailwater_condition", "tailwater_elevation", "known_capacity" },
         ["Part"] = new[] { "known_flow" },
         ["Corridor"] = new[] { "maximum_triangle_side_length", "rebuild_automatic", "region_lock_mode" },
+        // 0.33
+        ["SectionView"] = new[] { "is_offset_range_automatic", "offset_left", "offset_right", "is_elevation_range_automatic",
+                                  "elevation_min", "elevation_max" },
+        ["Network"] = new[] { "pipe_name_template", "structure_name_template", "pipe_plan_layer_name", "pipe_profile_layer_name",
+                              "pipe_network_section_layer_name", "structure_plan_layer_name", "structure_profile_layer_name" },
+        ["PressurePipeNetwork"] = new[] { "pipe_name_template", "fitting_name_template", "appurtenance_name_template",
+                                          "pipe_run_name_template", "pipe_plan_layer_name", "pipe_profile_layer_name",
+                                          "pipe_section_layer_name", "fitting_plan_layer_name", "appurtenance_plan_layer_name" },
+        ["Surface"] = new[] { "auto_rebuild", "lock" },
+        ["SampleLine"] = new[] { "lock_to_station" },
     };
+
+    /// <summary>0.33: settings added to a type that already had some (merged with the list above).</summary>
+    private static readonly Dictionary<string, string[]> More = new(StringComparer.Ordinal)
+    {
+        ["Alignment"] = new[] { "use_design_check_set", "design_check_set_name", "use_design_criteria_file", "criteria_file_name" },
+        ["Profile"] = new[] { "use_design_check_set", "design_check_set_name", "use_design_criteria_file", "design_speed_based" },
+    };
+
+    static PropertyOps()
+    {
+        foreach (var kv in More) Allowed[kv.Key] = Allowed[kv.Key].Concat(kv.Value).ToArray();
+    }
 
     internal static string Pascal(string snake) =>
         string.Concat(snake.Split('_').Where(w => w.Length > 0).Select(w => char.ToUpperInvariant(w[0]) + w.Substring(1)));
@@ -48,6 +70,7 @@ internal static class PropertyOps
         }
         if (target == typeof(int) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int i)) return i;
         if (target == typeof(bool) && v.ValueKind is JsonValueKind.True or JsonValueKind.False) return v.GetBoolean();
+        if (target == typeof(string) && v.ValueKind == JsonValueKind.String) return v.GetString()!;
         if (target.IsEnum && v.ValueKind == JsonValueKind.String)
         {
             string want = v.GetString()!.Replace("_", "");

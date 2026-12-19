@@ -142,6 +142,7 @@ internal static class ExtraOps
         var cor = FindCorridor(c.Civ, c.Tr, NeedStr(p, "corridor"), OpenMode.ForWrite);
         var bl = Baseline(cor, StrParam(p, "baseline"));
         var done = new List<string>();
+        object? frequency = null;
 
         if (Has(p, "add"))
         {
@@ -180,7 +181,41 @@ internal static class ExtraOps
                 if (DblParam(f, "curves") is double cu) set.FrequencyAlongCurves = cu;
                 if (DblParam(f, "spirals") is double sp) set.FrequencyAlongSpirals = sp;
                 if (DblParam(f, "profile_curves") is double pc) set.FrequencyAlongProfileCurves = pc;
+                // 0.33: the rest of the Frequency dialog.
+                if (DblParam(f, "target_curves") is double tc) set.FrequencyAlongTargetCurves = tc;
+                if (DblParam(f, "mod_curves") is double mc) set.MODAlongCurves = mc;
+                if (DblParam(f, "mod_target_curves") is double mt) set.MODAlongTargetCurves = mt;
+                if (StrParam(f, "curve_option") is { Length: > 0 })
+                    set.CorridorAlongCurvesOption = Choice(f, "curve_option", "", "at_increment", "by_curvature", "both") switch
+                    {
+                        "at_increment" => Autodesk.Civil.CorridorAlongCurveOption.CurveAtIncrement,
+                        "by_curvature" => Autodesk.Civil.CorridorAlongCurveOption.CurveByCurvature,
+                        _ => Autodesk.Civil.CorridorAlongCurveOption.CurveBoth,
+                    };
+                if (StrParam(f, "target_curve_option") is { Length: > 0 })
+                    set.TargetCurveOption = Choice(f, "target_curve_option", "", "none", "at_increment", "by_curvature") switch
+                    {
+                        "at_increment" => Autodesk.Civil.CorridorAlongOffsetTargetCurveOption.TargetCurveAtIncrement,
+                        "by_curvature" => Autodesk.Civil.CorridorAlongOffsetTargetCurveOption.TargetCurveByCurvature,
+                        _ => Autodesk.Civil.CorridorAlongOffsetTargetCurveOption.TargetCurveNone,
+                    };
+                if (BoolParam(f, "at_horizontal_geometry") is bool hg) set.AppliedAtHorizontalGeometryPoints = hg;
+                if (BoolParam(f, "at_profile_geometry") is bool pg) set.AppliedAtProfileGeometryPoints = pg;
+                if (BoolParam(f, "at_profile_high_low") is bool hl) set.AppliedAtProfileHighLowPoints = hl;
+                if (BoolParam(f, "at_superelevation_critical") is bool sc) set.AppliedAtSuperelevationCriticalPoints = sc;
+                if (BoolParam(f, "at_offset_target_geometry") is bool og) set.AppliedAtOffsetTargetGeometryPoints = og;
+                if (BoolParam(f, "adjacent_to_offset_target_ends") is bool ae) set.AppliedAdjacentToOffsetTargetStartEnd = ae;
                 done.Add("frequency");
+                frequency = new
+                {
+                    tangents = R3(set.FrequencyAlongTangents), curves = R3(set.FrequencyAlongCurves), spirals = R3(set.FrequencyAlongSpirals),
+                    profile_curves = R3(set.FrequencyAlongProfileCurves), target_curves = Safe(() => R3(set.FrequencyAlongTargetCurves)),
+                    mod_curves = Safe(() => R3(set.MODAlongCurves)), curve_option = Safe(() => set.CorridorAlongCurvesOption.ToString()),
+                    target_curve_option = Safe(() => set.TargetCurveOption.ToString()),
+                    at_horizontal_geometry = Safe(() => set.AppliedAtHorizontalGeometryPoints), at_profile_geometry = Safe(() => set.AppliedAtProfileGeometryPoints),
+                    at_profile_high_low = Safe(() => set.AppliedAtProfileHighLowPoints), at_superelevation_critical = Safe(() => set.AppliedAtSuperelevationCriticalPoints),
+                    at_offset_target_geometry = Safe(() => set.AppliedAtOffsetTargetGeometryPoints),
+                };
             }
             if (BoolParam(p, "clear_stations") == true) { rg.ClearAdditionalStations(); done.Add("extra stations cleared"); }
             foreach (double st in Has(p, "remove_overridden") ? NumList(p, "remove_overridden", 1000) : new List<double>())
@@ -212,7 +247,7 @@ internal static class ExtraOps
         var regions = new List<object>();
         foreach (CivilDb.BaselineRegion r in bl.BaselineRegions)
             regions.Add(new { name = r.Name, start = R3(r.StartStation), end = R3(r.EndStation), extraStations = Safe(() => r.AdditionalStations().Select(R3).ToList()) });
-        return new { corridor = cor.Name, baseline = bl.Name, done, regions };
+        return new { corridor = cor.Name, baseline = bl.Name, done, regions, frequency };
     }
 
     /// <summary>Boundaries, masks and feature-line codes of a corridor surface.</summary>
@@ -228,6 +263,51 @@ internal static class ExtraOps
         {
             cs.AddFeatureLineCode(code);
             done.Add($"breakline code {code}");
+        }
+        // 0.33: remove codes, add link codes, breakline on / off per link code, style and overhang correction.
+        foreach (var code in Has(p, "remove_feature_line_codes") ? StrList(p, "remove_feature_line_codes", 100) : new List<string>())
+        {
+            if (!cs.RemoveFeatureLineCode(code))
+                throw new ArgumentException($"corridor_surface_set: '{cs.Name}' has no feature line code '{code}'. It has: {string.Join(", ", cs.FeatureLineCodes())}.");
+            done.Add($"feature line code {code} removed");
+        }
+        foreach (var code in Has(p, "remove_link_codes") ? StrList(p, "remove_link_codes", 100) : new List<string>())
+        {
+            if (!cs.RemoveLinkCode(code))
+                throw new ArgumentException($"corridor_surface_set: '{cs.Name}' has no link code '{code}'. It has: {string.Join(", ", cs.LinkCodes())}.");
+            done.Add($"link code {code} removed");
+        }
+        foreach (var lc in ArrParam(p, "add_link_codes", 100))
+        {
+            string code = lc.ValueKind == JsonValueKind.String ? lc.GetString()! : NeedStr(lc, "code");
+            bool brk = lc.ValueKind == JsonValueKind.Object && BoolParam(lc, "breakline") == true;
+            cs.AddLinkCode(code, brk);
+            done.Add($"link code {code}{(brk ? " (breakline)" : "")}");
+        }
+        if (p.TryGetProperty("link_breaklines", out var lb) && lb.ValueKind == JsonValueKind.Object)
+            foreach (var kv in lb.EnumerateObject())
+            {
+                if (kv.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new ArgumentException("corridor_surface_set: link_breaklines is {link code: true | false}.");
+                if (!cs.LinkCodes().Any(x => SameName(x, kv.Name)))
+                    throw new ArgumentException($"corridor_surface_set: '{cs.Name}' has no link code '{kv.Name}'. It has: {string.Join(", ", cs.LinkCodes())}.");
+                cs.SetLinkCodeAsBreakLine(cs.LinkCodes().First(x => SameName(x, kv.Name)), kv.Value.GetBoolean());
+                done.Add($"link code {kv.Name} breakline {(kv.Value.GetBoolean() ? "on" : "off")}");
+            }
+        if (StrParam(p, "style") is { Length: > 0 } sty)
+        {
+            cs.SurfaceStyleId = Styles.Id(c.Civ.Styles.SurfaceStyles, sty, "surface style");
+            done.Add($"style {sty}");
+        }
+        if (StrParam(p, "overhang_correction") is { Length: > 0 })
+        {
+            cs.OverhangCorrection = Choice(p, "overhang_correction", "", "none", "top_links", "bottom_links") switch
+            {
+                "top_links" => CivilDb.OverhangCorrectionType.TopLinks,
+                "bottom_links" => CivilDb.OverhangCorrectionType.BottomLinks,
+                _ => CivilDb.OverhangCorrectionType.None,
+            };
+            done.Add($"overhang correction {cs.OverhangCorrection}");
         }
         foreach (var b in ArrParam(p, "boundaries", 50))
         {
@@ -248,7 +328,12 @@ internal static class ExtraOps
             done.Add($"mask {mn}");
         }
         if (BoolParam(p, "rebuild") ?? true) Rebuild(c, cor);
-        return new { corridor = cor.Name, surface = cs.Name, done, boundaries = cs.Boundaries.Count, masks = cs.Masks.Count };
+        return new
+        {
+            corridor = cor.Name, surface = cs.Name, done, boundaries = cs.Boundaries.Count, masks = cs.Masks.Count,
+            linkCodes = Safe(() => cs.LinkCodes().Select(x => new { code = x, breakline = cs.IsLinkCodeAsBreakLine(x) }).ToList()),
+            featureLineCodes = Safe(() => cs.FeatureLineCodes().ToList()),
+        };
     }
 
     // ---------------------------------------------------------------- surfaces
