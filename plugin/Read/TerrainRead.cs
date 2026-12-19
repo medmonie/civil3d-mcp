@@ -146,7 +146,7 @@ internal static class TerrainRead
                     labelVisible = Safe(() => c.IsLabelVisible), labelPinned = Safe(() => c.IsLabelPinned),
                     gridEasting = Safe(() => R3(c.GridEasting)), gridNorthing = Safe(() => R3(c.GridNorthing)),
                     latitude = Safe(() => Math.Round(c.Latitude, 8)), longitude = Safe(() => Math.Round(c.Longitude, 8)),
-                    primaryGroup = Safe(() => NameOf(tr, () => c.PrimaryPointGroupId)), surveyPoint = Safe(() => c.IsSurveyPoint),
+                    primaryGroup = Safe(() => c.PrimaryPointGroupId.IsNull ? null : ((CivilDb.PointGroup)tr.GetObject(c.PrimaryPointGroupId, OpenMode.ForRead)).Name), surveyPoint = Safe(() => c.IsSurveyPoint),
                 };
             });
         });

@@ -133,7 +133,7 @@ def points():
         {"op": "cogo_points_edit", "numbers": [90100], "elevation_from_surface": EG}], must=False)
     r = result(out, 1)
     note("outside point", str(r)[:300])
-    check("a point outside the surface is listed in notChanged", 90100 in str(r.get("notChanged")), str(r)[:300])
+    check("a point outside the surface is listed in notChanged", "90100" in str(r.get("notChanged")), str(r)[:300])
     edit("cogo_points_edit unlock, keys, reset labels", [{"op": "cogo_points_edit", "point_group": G, "locked": False,
                                                            "apply_description_keys": True, "reset_labels": "all"}])
 
@@ -231,7 +231,7 @@ def network():
          "structures": [{"id": "A1", "name": f"A1{tag}", "at": [ox + 20, oy + 20, 20.6], "family": sf[0]["family"], "size_index": 0},
                         {"id": "A2", "name": f"A2{tag}", "at": [ox + 120, oy + 20, 22.6], "family": sf[0]["family"], "size_index": 0}],
          "pipes": [{"name": f"PA{tag}", "start": [ox + 20, oy + 20, 20.3], "end": [ox + 120, oy + 20, 20.0],
-                    "family": round_pf[0]["family"], "size_index": 0, "start_structure": "A1", "end_structure": "A2"}]}])
+                    "family": round_pf[0]["family"], "size_index": 0, "start_structure": f"A1{tag}", "end_structure": f"A2{tag}"}]}])
     out = edit("parts_set reference surface + description", [{"op": "parts_set", "network": NET, "reference_surface": EG2, "description": "bulk"}])
     d = result(out).get("done") or {}
     check("parts_set touched 3 parts", d.get("referenceSurface") == 3 and d.get("description") == 3, str(result(out))[:300])

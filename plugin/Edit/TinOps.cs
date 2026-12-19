@@ -73,6 +73,10 @@ internal static class TinOps
         if (adds.Count == 1) s.AddVertex(new Point3d(adds[0][0], adds[0][1], adds[0][2]));
         else if (adds.Count > 1) s.AddVertices(new Point3dCollection(adds.Select(r => new Point3d(r[0], r[1], r[2])).ToArray()));
         if (adds.Count > 0) done["verticesAdded"] = adds.Count;
+        // The triangulation is out of date after AddVertices; looking up a vertex then throws "Operation is not valid
+        // due to the current state of the object" (live run 0.32). Rebuild before the edits that pick vertices or edges.
+        if (adds.Count > 0 && new[] { "set_elevations", "move_vertices", "add_lines", "swap_edges", "delete_lines", "delete_vertices", "raise_inside", "set_inside" }.Any(k => Has(p, k)))
+            s.Rebuild();
         var sets = Rows(p, "set_elevations", 3, "surface_tin_edit")
             .Select(r => (v: Vertex(s, r[0], r[1], tol, "set_elevations"), z: r[2])).ToList();
         // SetVerticesElevation takes one elevation for all its vertices: group by elevation.
