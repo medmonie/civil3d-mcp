@@ -235,10 +235,12 @@ def network():
     out = edit("parts_set reference surface + description", [{"op": "parts_set", "network": NET, "reference_surface": EG2, "description": "bulk"}])
     d = result(out).get("done") or {}
     check("parts_set touched 3 parts", d.get("referenceSurface") == 3 and d.get("description") == 3, str(result(out))[:300])
+    cov = read("network_cover_check", network=NET, min_cover=2.0, max_cover=10)
+    check("cover check finds the shallow pipe", cov.get("violating") == 1, str(cov)[:400])
     out = edit("parts_set apply_rules on the pipe", [{"op": "parts_set", "network": NET, "pipes": "all", "apply_rules": True}], must=False)
     note("apply_rules", str(result(out) or out.get("error"))[:300])
     cov = read("network_cover_check", network=NET, min_cover=2.0, max_cover=10)
-    check("cover check finds the shallow pipe", cov.get("violating") == 1, str(cov)[:400])
+    check("after the design rules the pipe has its cover", cov.get("violating") == 0, str(cov)[:400])
 
 
 def bulk_setters():
