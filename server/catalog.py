@@ -1104,11 +1104,11 @@ EDIT_GROUPS: dict[str, Group] = {
                                   "match_from?": "region to copy settings from", "match_option?": "all (default) | assembly_and_target | frequency",
                                   "rebuild?": "default true"}),
         "corridor_overrides_set": ("Override subassembly parameters at chosen corridor frequency stations (e.g. a wider lane at a "
-                                   "bus bay), or clear the overrides; the corridor is rebuilt. Parameter keys: get_corridor_parameters.",
+                                   "bus bay), or clear the overrides; each station is updated (Baseline.UpdateStation). Parameter keys: get_corridor_parameters.",
                                    {"corridor": "", "baseline?": "default: first", "subassembly": "name as in list_assemblies",
                                     "stations?": "[station] frequency stations (within 0.01)", "station_range?": "[start, end]: every frequency station in it",
                                     "values?": "{key or display name: value}", "clear?": "true (every override) or [key]",
-                                    "rebuild?": "default true"}),
+                                    "rebuild?": "full corridor rebuild as well (default false: each station is updated)"}),
         "corridor_transitions_set": ("Transitions of subassembly parameters along a baseline (e.g. lane width 3.5 -> 5.0 over "
                                      "a station range): add or remove sets, replace all, import from / export to CSV.",
                                      {"corridor": "", "baseline?": "default: first",

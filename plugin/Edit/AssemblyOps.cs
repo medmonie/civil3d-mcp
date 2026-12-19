@@ -431,10 +431,17 @@ internal static class AssemblyOps
                     { throw new ArgumentException($"{op}: Civil 3D refused {kv.Name} = {kv.Value} at {R3(st)} ({ex.InnerException.Message})."); }
                     changed.Add(new { key = x.KeyName, before, after = Safe(() => x.ValueAsObject) });
                 }
-            rows.Add(new { station = R3(st), changed });
+            // Live run 2: the override was stored (read back, overridden) but the corridor rebuild kept the design
+            // geometry at that station. Baseline.UpdateStation regenerates one station from its applied assembly, as the
+            // section editor's "update corridor" does.
+            object? updated = null;
+            try { bl.UpdateStation(st); updated = true; }
+            catch (Exception ex) { updated = false; c.Warn($"{op}: station {R3(st)} was not updated: {ex.Message}"); }
+            rows.Add(new { station = R3(st), changed, updated });
         }
-        bool rebuild = BoolParam(p, "rebuild") ?? true;
-        if (rebuild) RebuildAfterCommit(c, cor);
+        // A full rebuild is optional: the stations are already updated. The corridor surfaces still need their rebuild.
+        bool rebuild = BoolParam(p, "rebuild") ?? false;
+        if (rebuild) RebuildAfterCommit(c, cor); else CorridorOps.RebuildCorridorSurfaces(c, cor);
         return new { corridor = cor.Name, baseline = bl.Name, subassembly = subName, stations = rows.Count, rebuilt = rebuild, results = rows };
     }
 }

@@ -190,6 +190,7 @@ def overrides():
     out = edit("corridor_overrides_set width 6.5 at 100 and 110", [
         {"op": "corridor_overrides_set", "corridor": COR, "subassembly": f"LaneR {tag}", "stations": [100, 110], "values": {w["key"]: 6.5}}])
     check("two stations changed", result(out).get("stations") == 2, str(result(out))[:400])
+    check("both stations updated", all(r.get("updated") is True for r in result(out).get("results") or [{}]), str(result(out).get("results"))[:300])
     gp = read("get_corridor_parameters", quiet=True, corridor=COR, station=100, subassembly=f"LaneR {tag}", overridden_only=True)
     row = next((p for p in ((gp.get("subassemblies") or [{}])[0].get("parameters") or []) if p.get("key") == w["key"]), {})
     check("width overridden at 100 = 6.5", row.get("overridden") is True and near(row.get("value"), 6.5), str(row))
@@ -211,8 +212,12 @@ def overrides():
 
 def surface():
     S = f"SPIKE {tag}"
-    pts = [[ox + 400 + i * 10, oy + j * 10, 5.0] for i in range(6) for j in range(6)] + [[ox + 700, oy + 300, 5.0]]
-    edit("surface with a far point", [{"op": "surface_create", "name": S, "points": pts}])
+    # two 6 x 6 grids (10 m) 70 m apart: the triangles bridging the gap have edges over 15 m, the grid triangles do not
+    pts = [[ox + 400 + i * 10, oy + j * 10, 5.0 + 0.01 * i] for i in range(6) for j in range(6)]
+    pts += [[ox + 520 + i * 10, oy + j * 10, 6.0 + 0.01 * j] for i in range(6) for j in range(6)]
+    edit("surface of two grids with a gap", [{"op": "surface_create", "name": S, "points": pts}])
+    vs = read("tin_vertices", quiet=True, surface=S, polygon=[[ox + 350, oy - 50], [ox + 650, oy - 50], [ox + 650, oy + 100], [ox + 350, oy + 100]])
+    note("TIN vertices of the gap surface (72 expected)", str(vs.get("total") or vs.get("count") or len(vs.get("vertices") or [])))
     win = [[ox + 350, oy - 50], [ox + 800, oy + 400]]
     before = read("tin_triangles", quiet=True, surface=S, window=win, limit=500)
     n0 = before.get("total") or 0
